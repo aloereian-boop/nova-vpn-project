@@ -37,7 +37,7 @@ class NovaVpnService : VpnService() {
             copyAssetIfMissing("geoip.dat", File(assetsDir, "geoip.dat"))
             copyAssetIfMissing("geosite.dat", File(assetsDir, "geosite.dat"))
             File(assetsDir, ".nomedia").runCatching { createNewFile() }
-            Libv2ray.initCoreEnv(assetsDir.absolutePath, deviceIdString())
+            try { Libv2ray.initCoreEnv(assetsDir.absolutePath, deviceIdString()) } catch (_: Throwable) { Libv2ray.initCoreEnv(filesDir.absolutePath, deviceIdString()) }
         } catch (e: Throwable) {
             try {
                 val fallback = filesDir.apply { mkdirs() }
@@ -256,5 +256,6 @@ class NovaVpnService : VpnService() {
         const val EXTRA_DOWN = "down"
     }
 }
+
 
 

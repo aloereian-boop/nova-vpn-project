@@ -11,8 +11,8 @@ android {
         applicationId = "com.mitarsom.vpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.2.1"
+        versionCode = 6
+        versionName = "1.2.2"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -75,6 +75,7 @@ dependencies {
     implementation("com.airbnb.android:lottie:6.5.2")
     implementation(files("libs/libv2ray.aar"))
 }
+
 
 
 

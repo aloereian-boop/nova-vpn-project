@@ -119,7 +119,7 @@ class MainActivity : AppCompatActivity() {
         b.btnLang.setOnLongClickListener {
             showApiDialog(); true
         }
-        findViewById<android.widget.TextView>(R.id.tvPing).setOnClickListener { measurePing() }
+        b.tvPing.setOnClickListener { measurePing() }
         b.adBannerContainer.setOnClickListener {
             val ad = currentTopAd ?: return@setOnClickListener
             val url = ad.click_url
@@ -226,7 +226,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.choose_server, Toast.LENGTH_SHORT).show()
             return
         }
-        findViewById<android.widget.TextView>(R.id.tvPing).text = "Ping: ..."
+        b.tvPing.text = "Ping: ..."
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -235,9 +235,9 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             result.onSuccess { delay ->
-                findViewById<android.widget.TextView>(R.id.tvPing).text = if (delay > 0) "Ping: ${delay} ms" else "Ping: timeout"
+                b.tvPing.text = if (delay > 0) "Ping: ${delay} ms" else "Ping: timeout"
             }.onFailure {
-                findViewById<android.widget.TextView>(R.id.tvPing).text = "Ping: error"
+                b.tvPing.text = "Ping: error"
             }
         }
     }
@@ -394,5 +394,6 @@ class MainActivity : AppCompatActivity() {
         return String.format(Locale.US, "%.2f %s", v, units[i])
     }
 }
+
 
 
