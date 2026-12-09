@@ -1,8 +1,5 @@
 package com.mitarsom.vpn.ui
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
@@ -11,6 +8,7 @@ import androidx.appcompat.app.AppCompatActivity
 import coil.load
 import com.mitarsom.vpn.R
 import com.mitarsom.vpn.data.ApiClient
+import com.mitarsom.vpn.data.Links
 import com.mitarsom.vpn.databinding.ActivityAdLockBinding
 
 /**
@@ -72,13 +70,10 @@ class AdLockActivity : AppCompatActivity() {
         if (link.isBlank()) { finishOk(); return }
         val uri = if (link.startsWith("http") || link.startsWith("tg://")) link
         else "https://t.me/" + link.removePrefix("@").trim('/')
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
-            waitingForReturn = true
-        } catch (_: ActivityNotFoundException) {
+        // Links.open routes t.me addresses straight into the Telegram app.
+        if (Links.open(this, uri)) waitingForReturn = true
+        else {
             Toast.makeText(this, R.string.adlock_no_app, Toast.LENGTH_SHORT).show()
-            finishOk()
-        } catch (_: Exception) {
             finishOk()
         }
     }

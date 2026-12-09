@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -42,4 +44,20 @@ jobs:
         with:
           name: AyandeVPN-debug-apk
           path: android-app/app/build/outputs/apk/debug/*.apk
+
+      - name: Publish APK as GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' android-app/app/build.gradle.kts)
+          APK=android-app/app/build/outputs/apk/debug/app-debug.apk
+          mv "$APK" "AyandeVPN-v${VER}-debug.apk"
+          if gh release view "v${VER}" >/dev/null 2>&1; then
+            gh release upload "v${VER}" "AyandeVPN-v${VER}-debug.apk" --clobber
+            gh release edit "v${VER}" --draft=false --latest
+          else
+            gh release create "v${VER}" "AyandeVPN-v${VER}-debug.apk" \
+              --title "Ayande VPN v${VER}" --latest \
+              --notes "نسخه v${VER} / build ${GITHUB_RUN_NUMBER}"
+          fi
 

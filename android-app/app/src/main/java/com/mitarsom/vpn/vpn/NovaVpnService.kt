@@ -133,7 +133,10 @@ class NovaVpnService : VpnService() {
                 }
             }
             if (coreError != null) {
-                sendStatus(false, "error:core init failed: $coreError (geoAssets=${if (geoAssetsOk) "ok" else "missing"}, env=${if (coreEnvReady.get()) "ok" else "fail"})")
+                val friendly = if (coreError.contains("prohibited"))
+                    "\u0627\u06cc\u0646 \u0644\u06cc\u0646\u06a9 VLESS \u0628\u062f\u0648\u0646 TLS \u0627\u0633\u062a \u0648 Xray \u0622\u0646 \u0631\u0627 \u0631\u062f \u0645\u06cc\u200c\u06a9\u0646\u062f. \u0633\u0631\u0648\u0631 \u062f\u06cc\u06af\u0631\u06cc \u0627\u0646\u062a\u062e\u0627\u0628 \u06a9\u0646\u06cc\u062f \u06cc\u0627 \u0644\u06cc\u0646\u06a9 \u0631\u0627 \u0628\u0627 security=tls \u0627\u0636\u0627\u0641\u0647 \u06a9\u0646\u06cc\u062f.\n\n$coreError"
+                else coreError
+                sendStatus(false, "error:core init failed: $friendly (geoAssets=${if (geoAssetsOk) "ok" else "missing"}, env=${if (coreEnvReady.get()) "ok" else "fail"})")
                 stopTunnel(silent = true)
                 return
             }
@@ -256,10 +259,17 @@ class NovaVpnService : VpnService() {
         sendBroadcast(i)
     }
 
+    /** Xray reads this as xray.xudp.basekey and rejects anything that is not exactly 32 bytes. */
     private fun deviceIdString(): String {
-        return try {
+        val raw = try {
             android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "ayande"
         } catch (_: Throwable) { "ayande" }
+        return try {
+            java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        } catch (_: Throwable) {
+            raw.padEnd(64, '0').take(64)
+        }
     }
 
     override fun onDestroy() {

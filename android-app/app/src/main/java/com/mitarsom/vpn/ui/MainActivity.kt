@@ -35,6 +35,7 @@ import com.google.android.gms.ads.MobileAds
 import com.mitarsom.vpn.R
 import com.mitarsom.vpn.data.AdItem
 import com.mitarsom.vpn.data.ApiClient
+import com.mitarsom.vpn.data.Links
 import com.mitarsom.vpn.data.Prefs
 import com.mitarsom.vpn.databinding.ActivityMainBinding
 import com.mitarsom.vpn.vpn.NovaVpnService
@@ -54,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private var breathAnim: ObjectAnimator? = null
     private var pendingAction: String = ACTION_NONE
     private var currentTopAd: AdItem? = null
+    private var currentHeadAd: AdItem? = null
     private var lastUp: Long = 0L
     private var lastDown: Long = 0L
     private var lastStatsAt: Long = 0L
@@ -144,14 +146,14 @@ class MainActivity : AppCompatActivity() {
             showApiDialog(); true
         }
         b.tvPing.setOnClickListener { measurePing() }
-        b.adBannerContainer.setOnClickListener {
-            val ad = currentTopAd ?: return@setOnClickListener
-            val url = ad.click_url
-            if (!url.isNullOrBlank()) {
-                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                lifecycleScope.launch(Dispatchers.IO) { ApiClient.reportAdClick(ad.id, ad.placement) }
-            }
-        }
+        b.adBannerContainer.setOnClickListener { openAd(currentTopAd) }
+        b.adTopContainer.setOnClickListener { openAd(currentHeadAd) }
+    }
+
+    private fun openAd(ad: AdItem?) {
+        val url = ad?.click_url?.takeIf { it.isNotBlank() } ?: return
+        Links.open(this, url)
+        lifecycleScope.launch(Dispatchers.IO) { ApiClient.reportAdClick(ad.id, ad.placement) }
     }
 
     private fun registerStatusReceiver() {
@@ -187,6 +189,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity, getString(R.string.error_api), Toast.LENGTH_SHORT).show()
             }
             loadTopAd()
+            loadHeadAd()
             if (Prefs.selectedServerConfig.isBlank()) {
                 val servers = withContext(Dispatchers.IO) { ApiClient.fetchServers() }
                 servers.onSuccess { list ->
@@ -205,37 +208,49 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadTopAd() {
         lifecycleScope.launch {
-            val ad = withContext(Dispatchers.IO) { ApiClient.fetchAd("bottom") }.getOrNull()
-                ?: withContext(Dispatchers.IO) { ApiClient.fetchAd("top") }.getOrNull()
-                ?: return@launch
+            val ad = withContext(Dispatchers.IO) { ApiClient.fetchAd("bottom") }.getOrNull() ?: return@launch
             currentTopAd = ad
             b.adBannerContainer.visibility = View.VISIBLE
-            if (ad.type == "google") {
-                b.adTitle.visibility = View.GONE
-                b.adBody.visibility = View.GONE
-                b.adImage.visibility = View.GONE
-                b.admobBannerFrame.visibility = View.VISIBLE
-                try {
-                    val adView = AdView(this@MainActivity)
-                    adView.setAdSize(AdSize.BANNER)
-                    adView.adUnitId = ad.admob_unit_id ?: "ca-app-pub-3940256099942544/6300978111"
-                    b.admobBannerFrame.removeAllViews()
-                    b.admobBannerFrame.addView(adView)
-                    adView.loadAd(AdRequest.Builder().build())
-                } catch (_: Exception) { }
-            } else {
-                b.admobBannerFrame.visibility = View.GONE
-                b.adTitle.visibility = View.VISIBLE
-                b.adTitle.text = ad.title ?: getString(R.string.sponsored)
-                if (!ad.body.isNullOrBlank()) {
-                    b.adBody.visibility = View.VISIBLE
-                    b.adBody.text = ad.body
-                } else b.adBody.visibility = View.GONE
-                if (!ad.image_url.isNullOrBlank()) {
-                    b.adImage.visibility = View.VISIBLE
-                    b.adImage.load(ad.image_url)
-                } else b.adImage.visibility = View.GONE
-            }
+            renderAd(ad, b.adTitle, b.adBody, b.adImage, b.admobBannerFrame)
+        }
+    }
+
+    private fun loadHeadAd() {
+        lifecycleScope.launch {
+            val ad = withContext(Dispatchers.IO) { ApiClient.fetchAd("top") }.getOrNull() ?: return@launch
+            currentHeadAd = ad
+            b.adTopContainer.visibility = View.VISIBLE
+            renderAd(ad, b.adTopTitle, b.adTopBody, b.adTopImage, b.admobTopFrame)
+        }
+    }
+
+    private fun renderAd(ad: AdItem, title: android.widget.TextView, body: android.widget.TextView,
+                         image: android.widget.ImageView, frame: android.widget.FrameLayout) {
+        if (ad.type == "google") {
+            title.visibility = View.GONE
+            body.visibility = View.GONE
+            image.visibility = View.GONE
+            frame.visibility = View.VISIBLE
+            try {
+                val adView = AdView(this)
+                adView.setAdSize(AdSize.BANNER)
+                adView.adUnitId = ad.admob_unit_id ?: "ca-app-pub-3940256099942544/6300978111"
+                frame.removeAllViews()
+                frame.addView(adView)
+                adView.loadAd(AdRequest.Builder().build())
+            } catch (_: Exception) { }
+        } else {
+            frame.visibility = View.GONE
+            title.visibility = View.VISIBLE
+            title.text = ad.title ?: getString(R.string.sponsored)
+            if (!ad.body.isNullOrBlank()) {
+                body.visibility = View.VISIBLE
+                body.text = ad.body
+            } else body.visibility = View.GONE
+            if (!ad.image_url.isNullOrBlank()) {
+                image.visibility = View.VISIBLE
+                image.load(ad.image_url)
+            } else image.visibility = View.GONE
         }
     }
 
@@ -407,8 +422,7 @@ class MainActivity : AppCompatActivity() {
     // region effects
 
     private fun animateEntrance() {
-        val blocks = listOf(b.headerBlock, b.cardConnect, b.cardStats, b.cardServer, b.cardUsage, b.adBannerContainer)
-        blocks.forEachIndexed { i, view ->
+        val blocks = listOf(b.headerBlock, b.cardConnect, b.cardStats, b.cardServer, b.cardUsage, b.adBannerContainer)        blocks.forEachIndexed { i, view ->
             view.alpha = 0f
             view.translationY = 60f
             view.animate()

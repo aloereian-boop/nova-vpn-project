@@ -11,8 +11,8 @@ android {
         applicationId = "com.mitarsom.vpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.2.3"
+        versionCode = 8
+        versionName = "1.2.4"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
