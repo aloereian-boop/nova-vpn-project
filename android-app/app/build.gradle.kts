@@ -9,7 +9,7 @@ android {
 
     defaultConfig {
         applicationId = "com.novavpn.app"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 34
         versionCode = 1
         versionName = "1.0.0"
@@ -68,4 +68,5 @@ dependencies {
 
     // Image loading for manual ads
     implementation("io.coil-kt:coil:2.7.0")}
+
 
