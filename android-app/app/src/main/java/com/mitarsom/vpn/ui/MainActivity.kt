@@ -114,7 +114,7 @@ class MainActivity : AppCompatActivity() {
         syncProfile()
         lifecycleScope.launch {
             runCatching { withContext(Dispatchers.IO) { ApiClient.register(this@MainActivity) } }
-            runCatching { withContext(Dispatchers.IO) { ApiClient.reportUsage(0, 0) } }.onSuccess { p -> lastDownTotal = p.used_bytes; lastUpTotal = 0L }
+            withContext(Dispatchers.IO) { ApiClient.reportUsage(0, 0) }.onSuccess { p -> lastDownTotal = p.used_bytes; lastUpTotal = 0L }
             if (Prefs.theme != appliedTheme) {
                 runOnUiThread { recreate() }
                 return@launch
@@ -290,7 +290,7 @@ class MainActivity : AppCompatActivity() {
             b.adTopBody.visibility = View.GONE
             b.adTopImage.visibility = View.GONE
             b.admobTopFrame.visibility = View.VISIBLE
-            loadNativeAd(ad)
+            loadBanner(ad)
             return
         }
         b.admobTopFrame.removeAllViews()
@@ -308,45 +308,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadNativeAd(ad: com.mitarsom.vpn.data.AdItem) {
-        val unit = ad.admob_unit_id?.takeIf { it.isNotBlank() } ?: "ca-app-pub-3940256099942544/2247696110"
+    private var bannerView: com.google.android.gms.ads.AdView? = null
+
+    private fun loadBanner(ad: com.mitarsom.vpn.data.AdItem) {
+        val unit = ad.admob_unit_id?.takeIf { it.isNotBlank() } ?: "ca-app-pub-3940256099942544/6300978111"
         runCatching {
             com.google.android.gms.ads.MobileAds.initialize(this) {}
-            com.google.android.gms.ads.nativead.NativeAdLoader.Builder(this)
-                .setAdUnitId(unit)
-                .setNativeAdOptions(com.google.android.gms.ads.nativead.NativeAdOptions.Builder().build())
-                .forNativeAd { native ->
-                    runOnUiThread {
-                        b.admobTopFrame.removeAllViews()
-                        b.admobTopFrame.addView(buildNativeView(native))
-                    }
-                }
-                .build()
-                .loadAd(com.google.android.gms.ads.AdRequest.Builder().build())
+            bannerView?.destroy()
+            b.admobTopFrame.removeAllViews()
+            val view = com.google.android.gms.ads.AdView(this)
+            view.setAdSize(com.google.android.gms.ads.AdSize.BANNER)
+            view.adUnitId = unit
+            b.admobTopFrame.addView(view)
+            view.loadAd(com.google.android.gms.ads.AdRequest.Builder().build())
+            bannerView = view
         }
-    }
-
-    private fun buildNativeView(native: com.google.android.gms.ads.nativead.NativeAd): View {
-        val view = com.google.android.gms.ads.nativead.NativeAdView(this)
-        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val headline = TextView(this).apply {
-            text = native.headline.orEmpty()
-            setTextColor(Theming.attr(this@MainActivity, R.attr.appText, Color.WHITE))
-            textSize = 14f
-            maxLines = 1
-        }
-        val body = TextView(this).apply {
-            text = native.body.orEmpty()
-            setTextColor(Theming.attr(this@MainActivity, R.attr.appTextMuted, Color.LTGRAY))
-            textSize = 12f
-            maxLines = 2
-        }
-        column.addView(headline)
-        column.addView(body)
-        view.addView(column, LinearLayout.LayoutParams(-1, -2))
-        view.headlineView = headline
-        view.bodyView = body
-        return view
     }
 
     private fun openAd(ad: com.mitarsom.vpn.data.AdItem) {
@@ -625,6 +601,8 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         tickRunning = false
         breath?.cancel(); pulse?.cancel(); dashRotation?.cancel()
+        runCatching { bannerView?.destroy() }
+        bannerView = null
         runCatching { unregisterReceiver(statusReceiver) }
         super.onDestroy()
     }
