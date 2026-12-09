@@ -30,7 +30,7 @@ class NovaVpnService : VpnService() {
             Seq.setContext(applicationContext)
             val baseDir = File(filesDir, "xray").apply { mkdirs() }
             val assetsDir = File(baseDir, "assets").apply { mkdirs() }
-            Libv2ray.initCoreEnv(assetsDir.absolutePath, getDeviceId())
+            Libv2ray.initCoreEnv(assetsDir.absolutePath, deviceIdString())
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -197,7 +197,7 @@ class NovaVpnService : VpnService() {
         sendBroadcast(i)
     }
 
-    private fun getDeviceId(): String {
+    private fun deviceIdString(): String {
         return try {
             android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "ayande"
         } catch (_: Exception) { "ayande" }
@@ -225,3 +225,4 @@ class NovaVpnService : VpnService() {
         const val EXTRA_DOWN = "down"
     }
 }
+
