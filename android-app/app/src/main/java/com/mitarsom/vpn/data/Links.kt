@@ -18,19 +18,28 @@ object Links {
 
     /** Telegram destinations open inside Telegram; the browser is only used for non-Telegram URLs. */
     fun open(context: Context, url: String): Boolean {
-        val channel = telegramChannel(url)
-        if (channel != null) {
-            val deep = Uri.parse("tg://resolve?domain=$channel")
-            val web = Uri.parse("https://t.me/$channel")
-            val candidates = ArrayList<Intent>()
-            candidates.add(Intent(Intent.ACTION_VIEW, deep))
-            for (pkg in knownTelegramPackages(context) + TG_PACKAGES) {
-                candidates.add(Intent(Intent.ACTION_VIEW, deep).setPackage(pkg))
-                candidates.add(Intent(Intent.ACTION_VIEW, web).setPackage(pkg))
+        val target = telegramTarget(url)
+        if (target != null) {
+            val (deep, web) = if (target.second != null) {
+                "tg://join?invite=${target.second}" to "https://t.me/+${target.second}"
+            } else {
+                val start = target.third?.let { "&start=${Uri.encode(it)}" }.orEmpty()
+                "tg://resolve?domain=${target.first}$start" to
+                    "https://t.me/${target.first}" + (target.third?.let { "?start=${Uri.encode(it)}" } ?: "")
             }
+            val deepUri = Uri.parse(deep)
+            val webUri = Uri.parse(web)
+            val candidates = ArrayList<Intent>()
+            for (pkg in knownTelegramPackages(context) + TG_PACKAGES) {
+                candidates.add(Intent(Intent.ACTION_VIEW, deepUri).setPackage(pkg))
+                candidates.add(Intent(Intent.ACTION_VIEW, webUri).setPackage(pkg))
+            }
+            candidates.add(Intent(Intent.ACTION_VIEW, deepUri))
             for (intent in candidates) {
                 if (runCatching { context.startActivity(intent) }.isSuccess) return true
             }
+            // Telegram is not installed at all: only then may the browser take over.
+            return runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, webUri)) }.isSuccess
         }
         val uri = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return false
         return runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }.isSuccess
@@ -46,19 +55,50 @@ object Links {
         found.toList()
     }.getOrDefault(emptyList())
 
-    /** Accepts "@mitarsom", "mitarsom", "t.me/mitarsom" and "https://t.me/mitarsom". */
-    private fun telegramChannel(url: String): String? {
+    /** domain to invite-hash to start-param; null when the url is not a Telegram destination. */
+    private data class TgTarget(val first: String, val second: String?, val third: String?)
+
+    /** Accepts "@mitarsom", "mitarsom", "t.me/mitarsom", "https://t.me/bot?start=x" and "t.me/+invite". */
+    private fun telegramTarget(url: String): TgTarget? {
         val raw = url.trim().trimEnd('/')
         if (raw.isBlank()) return null
-        val host = runCatching { Uri.parse(raw).host?.lowercase() }.getOrNull()
-        val path = when {
-            raw.startsWith("@") -> raw.drop(1)
-            raw.startsWith("tg://") -> return null
-            host != null && host in TG_HOSTS -> raw.substring(raw.indexOf(host) + host.length).trim('/')
-            host == null && !raw.contains('/') -> raw
-            else -> return null
+        var path = raw
+        var query = ""
+        if (raw.startsWith("@")) {
+            path = raw.drop(1)
+        } else if (raw.startsWith("tg://")) {
+            return null
+        } else {
+            val host = runCatching { Uri.parse(raw).host?.lowercase() }.getOrNull()
+            if (host == null) {
+                if (raw.contains("/")) return null
+            } else if (host !in TG_HOSTS) {
+                return null
+            }
+            if (host != null) {
+                val idx = raw.lowercase().indexOf(host)
+                if (idx < 0) return null
+                path = raw.substring(idx + host.length).trim('/')
+            }
         }
-        val channel = path.substringAfterLast('/')
-        return if (channel.length >= 4 && channel.all { it.isLetterOrDigit() || it == '_' }) channel else null
+        query = path.substringAfter("?", "").also { path = path.substringBefore("?") }
+        val start = query.split("&")
+            .firstOrNull { it.startsWith("start=") }
+            ?.substringAfter("=")
+            ?.let { runCatching { Uri.decode(it) }.getOrDefault(it) }
+            ?.takeIf { it.isNotBlank() }
+        if (path.startsWith("+")) {
+            val hash = path.drop(1)
+            return if (hash.length >= 5 && hash.all { it.isLetterOrDigit() || it == '-' || it == '_' })
+                TgTarget("", hash, null) else null
+        }
+        val segments = path.split("/").filter { it.isNotBlank() }
+        if (segments.isEmpty() || segments.size > 2) return null
+        val domain = if (segments.size == 2 && segments[0] == "s") segments[1] else segments.last()
+        if (domain in setOf("joinchat", "share", "addlist", "proxy", "socks")) return null
+        if (domain.contains("+")) return null
+        return if (domain.length >= 4 && (domain[0].isLetter() || domain[0].isDigit()) &&
+            domain.all { it.isLetterOrDigit() || it == '_' }
+        ) TgTarget(domain, null, start) else null
     }
 }

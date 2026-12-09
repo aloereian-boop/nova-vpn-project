@@ -15,8 +15,6 @@ import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -27,7 +25,6 @@ import coil.load
 import com.mitarsom.vpn.R
 import com.mitarsom.vpn.data.ApiClient
 import com.mitarsom.vpn.data.Links
-import com.mitarsom.vpn.data.NavItem
 import com.mitarsom.vpn.data.Prefs
 import com.mitarsom.vpn.data.ServerItem
 import com.mitarsom.vpn.data.Theming
@@ -93,6 +90,10 @@ class MainActivity : AppCompatActivity() {
 
     private var appliedTheme = ""
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(com.mitarsom.vpn.data.LocaleCtx.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Theming.apply(this)
         appliedTheme = Prefs.theme
@@ -127,7 +128,6 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
             runOnUiThread {
-                renderNavs()
                 refreshServerLabel()
                 loadAd()
                 checkNotice()
@@ -151,7 +151,6 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshServerLabel()
-        renderNavs()
         loadAd()
         syncProfile()
         checkNotice()
@@ -169,90 +168,6 @@ class MainActivity : AppCompatActivity() {
                 registerReceiver(statusReceiver, filter)
             }
         } catch (_: Exception) {}
-    }
-
-    // ---------- navigation strips ----------
-
-    private fun parseNav(raw: String): List<NavItem> = raw.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull { line ->
-        val parts = line.split("|", limit = 2)
-        val label = parts[0].trim()
-        if (label.isEmpty()) null else NavItem(label, parts.getOrNull(1)?.trim().orEmpty())
-    }.take(6).toList()
-
-    private fun navDefaults(): Pair<List<NavItem>, List<NavItem>> {
-        val top = parseNav(Prefs.navTop)
-        val bottom = parseNav(Prefs.navBottom).ifEmpty {
-            listOf(
-                NavItem(getString(R.string.nav_home), "app:home"),
-                NavItem(getString(R.string.nav_servers), "app:servers"),
-                NavItem(getString(R.string.your_traffic), "app:usage"),
-                NavItem(getString(R.string.nav_support), Prefs.support.takeIf { it.isNotEmpty() }?.let { "https://t.me/$it" } ?: "app:support")
-            )
-        }
-        return top to bottom
-    }
-
-    private fun renderNavs() {
-        val (top, bottom) = navDefaults()
-        fillNav(b.topNav, top, compact = true)
-        b.topNavScroll.visibility = if (top.isEmpty()) View.GONE else View.VISIBLE
-        fillNav(b.bottomNav, bottom, compact = false)
-    }
-
-    private fun fillNav(container: LinearLayout, items: List<NavItem>, compact: Boolean) {
-        container.removeAllViews()
-        val accent = Theming.attr(this, R.attr.appAccent, Color.parseColor("#4DD6FF"))
-        val muted = Theming.attr(this, R.attr.appTextMuted, Color.parseColor("#9FB3D1"))
-        val gap = dp(if (compact) 6f else 8f)
-        for (item in items) {
-            val tv = TextView(this)
-            tv.text = item.label
-            tv.maxLines = 1
-            tv.textSize = if (compact) 12f else 13f
-            tv.setTextColor(if (compact) muted else accent)
-            tv.setBackgroundResource(R.drawable.bg_nav_pill)
-            tv.setPadding(dp(if (compact) 12f else 16f), dp(if (compact) 7f else 11f), dp(if (compact) 12f else 16f), dp(if (compact) 7f else 11f))
-            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            lp.marginStart = gap
-            lp.marginEnd = gap
-            tv.layoutParams = lp
-            tv.isClickable = true
-            tv.foreground = ContextCompat.getDrawable(this, R.drawable.ripple_white)
-            tv.setOnClickListener { v ->
-                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                onNavClick(item)
-            }
-            container.addView(tv)
-        }
-    }
-
-    private fun onNavClick(item: NavItem) {
-        when (val target = item.target.trim()) {
-            "", "app:home", "app:main" -> b.mainScroll.smoothScrollTo(0, 0)
-            "app:servers" -> serverPicker.launch(Intent(this, ServersActivity::class.java))
-            "app:usage" -> showUsageDialog()
-            "app:connect" -> if (!connected) onConnectTapped()
-            "app:disconnect" -> if (connected) onConnectTapped()
-            "app:api", "app:settings" -> showApiSettings()
-            else -> {
-                if (!Links.open(this, target)) toast(R.string.adlock_no_app)
-            }
-        }
-    }
-
-    private fun showUsageDialog() {
-        val p = pendingProfile ?: return toast(R.string.loading)
-        val percent = if (p.quota_bytes > 0) (p.used_bytes * 100 / p.quota_bytes).toInt() else 0
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.your_traffic)
-            .setMessage(
-                "${getString(R.string.used)}: ${fmtBytes(p.used_bytes)}\n" +
-                    "${getString(R.string.quota)}: ${fmtBytes(p.quota_bytes)}\n" +
-                    "${getString(R.string.remaining)}: ${fmtBytes(p.remaining_bytes)}  ($percent%)"
-            )
-            .setPositiveButton(R.string.close_ok, null)
-            .setNeutralButton(R.string.select_server) { _, _ -> serverPicker.launch(Intent(this, ServersActivity::class.java)) }
-            .show()
     }
 
     private fun showApiSettings() {
@@ -603,8 +518,6 @@ class MainActivity : AppCompatActivity() {
         }
         return String.format("%.2f %s", value, units[i])
     }
-
-    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun toast(res: Int) {
         Toast.makeText(this, res, Toast.LENGTH_SHORT).show()

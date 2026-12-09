@@ -135,15 +135,34 @@ class ChannelLockTests(unittest.IsolatedAsyncioTestCase):
 
 
 class LayoutTests(unittest.TestCase):
-    def test_ad_and_speeds_are_inside_connection_card(self):
+    def test_navigation_bars_are_removed(self):
         layout = Path(__file__).resolve().parents[1] / "android-app/app/src/main/res/layout/activity_main.xml"
         root = ET.parse(layout).getroot()
         attr = "{http://schemas.android.com/apk/res/android}id"
+        ids = {node.get(attr) for node in root.iter()}
+        self.assertNotIn("@+id/topNavScroll", ids)
+        self.assertNotIn("@+id/bottomNavScroll", ids)
+
+    def test_server_inside_card_and_ad_above_it(self):
+        layout = Path(__file__).resolve().parents[1] / "android-app/app/src/main/res/layout/activity_main.xml"
+        root = ET.parse(layout).getroot()
+        attr = "{http://schemas.android.com/apk/res/android}id"
+        parents = {child: node for node in root.iter() for child in list(node)}
         elements = {node.get(attr): node for node in root.iter() if node.get(attr)}
         card = elements["@+id/cardConnect"]
-        self.assertIn(elements["@+id/adTopContainer"], list(card))
         self.assertIn(elements["@+id/speedRow"], list(card))
-        self.assertNotIn(elements["@+id/cardServer"], list(card.iter()))
+        self.assertIn(elements["@+id/cardServer"], list(card))
+        ad = elements["@+id/adTopContainer"]
+        self.assertNotIn(ad, list(card.iter()))
+        self.assertEqual(parents[ad], parents[card])
+        self.assertLess(list(parents[ad]).index(ad), list(parents[ad]).index(card))
+
+    def test_bind_link_stays_with_telegram_app(self):
+        source = (Path(__file__).resolve().parents[1] /
+                  "android-app/app/src/main/java/com/mitarsom/vpn/data/Links.kt").read_text(encoding="utf-8")
+        self.assertIn("tg://resolve?domain=", source)
+        self.assertIn("start=", source)
+        self.assertIn("tg://join?invite=", source)
 
 
 if __name__ == "__main__":

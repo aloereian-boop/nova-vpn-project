@@ -34,6 +34,10 @@ class AdLockActivity : AppCompatActivity() {
     private var openedChannel = false
     private var closed = false
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(com.mitarsom.vpn.data.LocaleCtx.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Theming.apply(this)
         super.onCreate(savedInstanceState)

@@ -8,6 +8,10 @@ import androidx.appcompat.app.AppCompatActivity
 import com.mitarsom.vpn.R
 
 class SplashActivity : AppCompatActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(com.mitarsom.vpn.data.LocaleCtx.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         com.mitarsom.vpn.data.Theming.apply(this)
         super.onCreate(savedInstanceState)

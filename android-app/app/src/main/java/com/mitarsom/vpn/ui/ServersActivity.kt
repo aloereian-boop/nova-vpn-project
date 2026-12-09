@@ -22,6 +22,10 @@ class ServersActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityServersBinding
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(com.mitarsom.vpn.data.LocaleCtx.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Theming.apply(this)
         super.onCreate(savedInstanceState)
