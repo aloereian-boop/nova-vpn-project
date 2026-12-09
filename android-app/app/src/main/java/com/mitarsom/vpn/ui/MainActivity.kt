@@ -27,6 +27,35 @@ import com.mitarsom.vpn.R
 import com.mitarsom.vpn.data.ApiClient
 import com.mitarsom.vpn.data.Prefs
 import com.mitarsom.vpn.data.AdItem
+imporpackage com.mitarsom.vpn.ui
+
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.VpnService
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import coil.load
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.AdView
+import com.google.android.gms.ads.MobileAds
+import com.mitarsom.vpn.R
+import com.mitarsom.vpn.data.ApiClient
+import com.mitarsom.vpn.data.Prefs
+import com.mitarsom.vpn.data.AdItem
 import com.mitarsom.vpn.databinding.ActivityMainBinding
 import com.mitarsom.vpn.vpn.NovaVpnService
 import kotlinx.coroutines.Dispatchers
@@ -117,6 +146,7 @@ class MainActivity : AppCompatActivity() {
         b.btnLang.setOnLongClickListener {
             showApiDialog(); true
         }
+        b.tvPing.setOnClickListener { measurePing() }
         b.adBannerContainer.setOnClickListener {
             val ad = currentTopAd ?: return@setOnClickListener
             val url = ad.click_url
@@ -214,6 +244,29 @@ class MainActivity : AppCompatActivity() {
     private fun updateSelectedServerUi() {
         val name = Prefs.selectedServerName
         b.tvSelectedServer.text = if (name.isBlank()) getString(R.string.no_server) else name
+    }
+
+    private fun measurePing() {
+        val config = Prefs.selectedServerConfig
+        if (config.isBlank()) {
+            Toast.makeText(this, R.string.choose_server, Toast.LENGTH_SHORT).show()
+            return
+        }
+        b.tvPing.text = "Ping: ..."
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val json = V2rayConfigBuilder.build(config)
+                    val delay = Libv2ray.measureOutboundDelay(json, "proxy")
+                    delay
+                }
+            }
+            result.onSuccess { delay ->
+                b.tvPing.text = if (delay > 0) "Ping:  ms" else "Ping: timeout"
+            }.onFailure {
+                b.tvPing.text = "Ping: error"
+            }
+        }
     }
 
     private fun connectFlow() {
@@ -369,4 +422,6 @@ class MainActivity : AppCompatActivity() {
         return String.format(Locale.US, "%.2f %s", v, units[i])
     }
 }
+
+
 
