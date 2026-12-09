@@ -12,7 +12,7 @@ import androidx.core.app.NotificationCompat
 import com.mitarsom.vpn.R
 import com.mitarsom.vpn.ui.MainActivity
 
-class MITARSOM VPNService : VpnService() {
+class NovaVpnService : VpnService() {
     private var vpnInterface: ParcelFileDescriptor? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -117,5 +117,6 @@ class MITARSOM VPNService : VpnService() {
         const val EXTRA_CONFIG = "config"
     }
 }
+
 
 
