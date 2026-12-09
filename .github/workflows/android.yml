@@ -22,6 +22,11 @@ jobs:
         with:
           gradle-version: 8.7
 
+      - name: Download libv2ray
+        run: |
+          mkdir -p android-app/app/libs
+          curl -L -o android-app/app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.2/libv2ray.aar
+
       - name: Build debug APK
         working-directory: android-app
         run: gradle assembleDebug
@@ -29,5 +34,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: NovaVPN-debug-apk
+          name: AyandeVPN-debug-apk
           path: android-app/app/build/outputs/apk/debug/*.apk

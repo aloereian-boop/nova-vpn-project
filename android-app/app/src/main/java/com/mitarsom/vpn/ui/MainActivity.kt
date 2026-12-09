@@ -40,6 +40,9 @@ class MainActivity : AppCompatActivity() {
     private var isConnected = false
     private var pulseAnim: ObjectAnimator? = null
     private var currentTopAd: AdItem? = null
+    private var lastUp: Long = 0L
+    private var lastDown: Long = 0L
+    private var lastStatsAt: Long = 0L
 
     private val vpnPrepareLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
@@ -57,15 +60,25 @@ class MainActivity : AppCompatActivity() {
 
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == NovaVpnService.ACTION_STATUS) {
-                val connected = intent.getBooleanExtra(NovaVpnService.EXTRA_CONNECTED, false)
-                setConnectedUi(connected)
+            when (intent?.action) {
+                NovaVpnService.ACTION_STATUS -> {
+                    val connected = intent.getBooleanExtra(NovaVpnService.EXTRA_CONNECTED, false)
+                    val reason = intent.getStringExtra(NovaVpnService.EXTRA_REASON) ?: ""
+                    setConnectedUi(connected)
+                    if (!connected && reason.startsWith("error")) {
+                        Toast.makeText(this@MainActivity, reason, Toast.LENGTH_SHORT).show()
+                    }
+                }
+                NovaVpnService.ACTION_STATS -> {
+                    val up = intent.getLongExtra(NovaVpnService.EXTRA_UP, 0L)
+                    val down = intent.getLongExtra(NovaVpnService.EXTRA_DOWN, 0L)
+                    updateSpeed(up, down)
+                }
             }
         }
     }
 
     override fun attachBaseContext(newBase: Context) {
-        // Apply saved language before activity is created
         val lang = try {
             val sp = newBase.getSharedPreferences("nova_prefs", Context.MODE_PRIVATE)
             sp.getString("lang", "fa") ?: "fa"
@@ -82,8 +95,6 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
-
-        b.tvDeviceInfo.text = "ID: ${Prefs.deviceId.take(8)}..."
 
         updateSelectedServerUi()
         setupClicks()
@@ -104,8 +115,7 @@ class MainActivity : AppCompatActivity() {
             recreate()
         }
         b.btnLang.setOnLongClickListener {
-            showApiDialog()
-            true
+            showApiDialog(); true
         }
         b.adBannerContainer.setOnClickListener {
             val ad = currentTopAd ?: return@setOnClickListener
@@ -118,7 +128,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun registerStatusReceiver() {
-        val filter = IntentFilter(NovaVpnService.ACTION_STATUS)
+        val filter = IntentFilter().apply {
+            addAction(NovaVpnService.ACTION_STATUS)
+            addAction(NovaVpnService.ACTION_STATS)
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -133,10 +146,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshFromServer() {
         lifecycleScope.launch {
-            val reg = withContext(Dispatchers.IO) { ApiClient.register() }
-            reg.onFailure {
-                // not fatal; show hint
-            }
+            withContext(Dispatchers.IO) { ApiClient.register() }
             val profile = withContext(Dispatchers.IO) { ApiClient.fetchProfile() }
             profile.onSuccess { p ->
                 val used = p.used_bytes
@@ -146,9 +156,11 @@ class MainActivity : AppCompatActivity() {
                 b.tvRemaining.text = formatBytes(remaining)
                 val pct = ((used.toDouble() / quota.toDouble()) * 100).toInt().coerceIn(0, 100)
                 b.progressUsage.progress = pct
+            }.onFailure {
+                // show subtle hint only if nothing loaded
+                Toast.makeText(this@MainActivity, getString(R.string.error_api), Toast.LENGTH_SHORT).show()
             }
             loadTopAd()
-            // auto-pick server if none
             if (Prefs.selectedServerConfig.isBlank()) {
                 val servers = withContext(Dispatchers.IO) { ApiClient.fetchServers() }
                 servers.onSuccess { list ->
@@ -167,8 +179,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadTopAd() {
         lifecycleScope.launch {
-            val adRes = withContext(Dispatchers.IO) { ApiClient.fetchAd("top") }
-            val ad = adRes.getOrNull() ?: return@launch
+            val ad = withContext(Dispatchers.IO) { ApiClient.fetchAd("bottom") }.getOrNull() ?: withContext(Dispatchers.IO) { ApiClient.fetchAd("top") }.getOrNull() ?: return@launch
             currentTopAd = ad
             b.adBannerContainer.visibility = View.VISIBLE
             if (ad.type == "google") {
@@ -191,15 +202,11 @@ class MainActivity : AppCompatActivity() {
                 if (!ad.body.isNullOrBlank()) {
                     b.adBody.visibility = View.VISIBLE
                     b.adBody.text = ad.body
-                } else {
-                    b.adBody.visibility = View.GONE
-                }
+                } else b.adBody.visibility = View.GONE
                 if (!ad.image_url.isNullOrBlank()) {
                     b.adImage.visibility = View.VISIBLE
                     b.adImage.load(ad.image_url)
-                } else {
-                    b.adImage.visibility = View.GONE
-                }
+                } else b.adImage.visibility = View.GONE
             }
         }
     }
@@ -215,10 +222,8 @@ class MainActivity : AppCompatActivity() {
             serverPicker.launch(Intent(this, ServersActivity::class.java))
             return
         }
-        // Check quota
         lifecycleScope.launch {
-            val profile = withContext(Dispatchers.IO) { ApiClient.fetchProfile() }
-            val p = profile.getOrNull()
+            val p = withContext(Dispatchers.IO) { ApiClient.fetchProfile() }.getOrNull()
             if (p != null) {
                 if (p.is_blocked == 1) {
                     Toast.makeText(this@MainActivity, R.string.blocked, Toast.LENGTH_LONG).show()
@@ -229,10 +234,7 @@ class MainActivity : AppCompatActivity() {
                     return@launch
                 }
             }
-            // show connect ad (manual interstitial-like via toast/banner) then connect
-            showConnectAdThen {
-                prepareAndConnect()
-            }
+            showConnectAdThen { prepareAndConnect() }
         }
     }
 
@@ -240,44 +242,56 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val ad = withContext(Dispatchers.IO) { ApiClient.fetchAd("connect") }.getOrNull()
             if (ad != null && ad.type == "manual" && (!ad.title.isNullOrBlank() || !ad.body.isNullOrBlank())) {
-                Toast.makeText(this@MainActivity, (ad.title ?: "") + "\n" + (ad.body ?: ""), Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, ((ad.title ?: "") + "\n" + (ad.body ?: "")).trim(), Toast.LENGTH_LONG).show()
             }
-            // For google interstitial, full integration needs InterstitialAd load/show.
-            // We keep it simple and safe here.
             onDone()
         }
     }
 
     private fun prepareAndConnect() {
         val intent = VpnService.prepare(this)
-        if (intent != null) {
-            vpnPrepareLauncher.launch(intent)
-        } else {
-            startVpnService()
-        }
+        if (intent != null) vpnPrepareLauncher.launch(intent) else startVpnService()
     }
 
     private fun startVpnService() {
+        lastUp = 0L; lastDown = 0L; lastStatsAt = 0L
+        b.tvDownloadSpeed.text = "0 B/s"
+        b.tvUploadSpeed.text = "0 B/s"
+        b.tvDownloadTotal.text = "Total: 0 B"
+        b.tvUploadTotal.text = "Total: 0 B"
         val i = Intent(this, NovaVpnService::class.java).apply {
             action = NovaVpnService.ACTION_CONNECT
             putExtra(NovaVpnService.EXTRA_CONFIG, Prefs.selectedServerConfig)
         }
         ContextCompat.startForegroundService(this, i)
-        setConnectedUi(true) // optimistic; receiver will confirm
+        b.tvStatus.text = getString(R.string.connecting)
+        b.tvStatusHint.text = getString(R.string.connecting)
     }
 
     private fun disconnectVpn() {
-        // report usage delta (demo: we don't have per-packet count without core; report 0)
-        val i = Intent(this, NovaVpnService::class.java).apply {
-            action = NovaVpnService.ACTION_DISCONNECT
-        }
+        val i = Intent(this, NovaVpnService::class.java).apply { action = NovaVpnService.ACTION_DISCONNECT }
         startService(i)
         setConnectedUi(false)
         lifecycleScope.launch(Dispatchers.IO) {
-            // report session usage placeholder; real core should provide bytes
-            ApiClient.reportUsage(0, 0)
+            // report session totals roughly (up+down as used)
+            val total = (lastUp + lastDown)
+            if (total > 0) ApiClient.reportUsage(total, 0)
         }
         refreshFromServer()
+    }
+
+    private fun updateSpeed(up: Long, down: Long) {
+        val now = System.currentTimeMillis()
+        if (lastStatsAt > 0L) {
+            val dt = ((now - lastStatsAt).coerceAtLeast(1)).toDouble() / 1000.0
+            val upSpeed = ((up - lastUp).coerceAtLeast(0)).toDouble() / dt
+            val downSpeed = ((down - lastDown).coerceAtLeast(0)).toDouble() / dt
+            b.tvUploadSpeed.text = formatBytes(upSpeed.toLong()) + "/s"
+            b.tvDownloadSpeed.text = formatBytes(downSpeed.toLong()) + "/s"
+        }
+        lastUp = up; lastDown = down; lastStatsAt = now
+        b.tvUploadTotal.text = "${getString(R.string.total)}: ${formatBytes(up)}"
+        b.tvDownloadTotal.text = "${getString(R.string.total)}: ${formatBytes(down)}"
     }
 
     private fun setConnectedUi(connected: Boolean) {
@@ -296,6 +310,8 @@ class MainActivity : AppCompatActivity() {
             b.tvConnectLabel.setTextColor(ContextCompat.getColor(this, R.color.accent))
             b.btnConnect.setBackgroundResource(R.drawable.bg_connect_off)
             stopPulse()
+            b.tvDownloadSpeed.text = "0 B/s"
+            b.tvUploadSpeed.text = "0 B/s"
         }
     }
 
@@ -334,7 +350,7 @@ class MainActivity : AppCompatActivity() {
         input.hint = "https://your-api-domain.com"
         android.app.AlertDialog.Builder(this)
             .setTitle("API Base URL")
-            .setMessage("آدرس API پنل (بات) را وارد کنید / Enter bot API base URL")
+            .setMessage("آدرس API بات (برای تست) / Enter bot API base URL")
             .setView(input)
             .setPositiveButton("OK") { _, _ ->
                 Prefs.apiBaseUrl = input.text.toString().trim()
@@ -353,6 +369,4 @@ class MainActivity : AppCompatActivity() {
         return String.format(Locale.US, "%.2f %s", v, units[i])
     }
 }
-
-
 

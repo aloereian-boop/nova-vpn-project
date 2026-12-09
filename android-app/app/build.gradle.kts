@@ -11,8 +11,8 @@ android {
         applicationId = "com.mitarsom.vpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         // IMPORTANT: set this to your deployed bot API URL (https)
         buildConfigField("String", "API_BASE_URL", "\"https://spicy-hornets-film.loca.lt\"")
@@ -67,10 +67,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-ads:23.3.0")
 
     // Image loading for manual ads
-    implementation("io.coil-kt:coil:2.7.0")}
-
-
-
-
-
-
+    implementation("io.coil-kt:coil:2.7.0")
+    implementation("com.airbnb.android:lottie:6.5.2")
+    implementation(files("libs/libv2ray.aar"))
+}

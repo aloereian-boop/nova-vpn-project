@@ -46,5 +46,3 @@ object Prefs {
         get() = sp.getString("api_base_url", "") ?: ""
         set(v) = sp.edit().putString("api_base_url", v).apply()
 }
-
-
