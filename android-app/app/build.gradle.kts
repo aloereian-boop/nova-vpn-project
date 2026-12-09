@@ -15,7 +15,7 @@ android {
         versionName = "1.0.0"
 
         // IMPORTANT: set this to your deployed bot API URL (https)
-        buildConfigField("String", "API_BASE_URL", "\"https://YOUR-API-DOMAIN.example.com\"")
+        buildConfigField("String", "API_BASE_URL", "\"https://spicy-hornets-film.loca.lt\"")
         buildConfigField("String", "API_SECRET", "\"\"")
     }
 
@@ -68,6 +68,7 @@ dependencies {
 
     // Image loading for manual ads
     implementation("io.coil-kt:coil:2.7.0")}
+
 
 
 
