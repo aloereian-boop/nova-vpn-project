@@ -19,7 +19,7 @@ android {
         }
 
         // IMPORTANT: set this to your deployed bot API URL (https)
-        buildConfigField("String", "API_BASE_URL", "\"https://curly-zebras-flash.loca.lt\"")
+        buildConfigField("String", "API_BASE_URL", "\"https://YOUR-API-DOMAIN.example.com\"")
         buildConfigField("String", "API_SECRET", "\"\"")
     }
 
@@ -75,5 +75,6 @@ dependencies {
     implementation("com.airbnb.android:lottie:6.5.2")
     implementation(files("libs/libv2ray.aar"))
 }
+
 
 
