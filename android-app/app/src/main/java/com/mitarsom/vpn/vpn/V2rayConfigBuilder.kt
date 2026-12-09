@@ -176,6 +176,22 @@ object V2rayConfigBuilder {
         return baseConfig(outbound)
     }
 
+    fun withoutGeoRules(configJson: String): String = try {
+        val root = Gson().fromJson(configJson, JsonObject::class.java) ?: return configJson
+        val routing = root.getAsJsonObject("routing") ?: return configJson
+        val rules = routing.getAsJsonArray("rules") ?: return configJson
+        val kept = JsonArray()
+        rules.forEach { el ->
+            val rule = el.asJsonObject
+            val usesGeo = rule.has("geoip") || rule.has("geosite")
+            if (!usesGeo) kept.add(rule)
+        }
+        routing.add("rules", kept)
+        Gson().toJson(root)
+    } catch (_: Throwable) {
+        configJson
+    }
+
     private fun baseConfig(proxyOutbound: JsonObject): String {
         val root = JsonObject()
         root.add("log", JsonObject().apply { addProperty("loglevel", "warning") })

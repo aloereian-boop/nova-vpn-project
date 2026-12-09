@@ -11,15 +11,15 @@ android {
         applicationId = "com.mitarsom.vpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.2.2"
+        versionCode = 7
+        versionName = "1.2.3"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
 
         // IMPORTANT: set this to your deployed bot API URL (https)
-        buildConfigField("String", "API_BASE_URL", "\"https://quick-toes-happen.loca.lt\"")
+        buildConfigField("String", "API_BASE_URL", "\"https://mitarsom-ayande.loca.lt\"")
         buildConfigField("String", "API_SECRET", "\"\"")
     }
 

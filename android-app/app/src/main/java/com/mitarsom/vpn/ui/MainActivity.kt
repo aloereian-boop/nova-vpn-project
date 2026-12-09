@@ -2,8 +2,11 @@ package com.mitarsom.vpn.ui
 
 import android.animation.ObjectAnimator
 import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -11,10 +14,16 @@ import android.net.VpnService
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.AnticipateInterpolator
+import android.view.animation.CycleInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -24,9 +33,9 @@ import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.MobileAds
 import com.mitarsom.vpn.R
+import com.mitarsom.vpn.data.AdItem
 import com.mitarsom.vpn.data.ApiClient
 import com.mitarsom.vpn.data.Prefs
-import com.mitarsom.vpn.data.AdItem
 import com.mitarsom.vpn.databinding.ActivityMainBinding
 import com.mitarsom.vpn.vpn.NovaVpnService
 import com.mitarsom.vpn.vpn.V2rayConfigBuilder
@@ -41,6 +50,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var b: ActivityMainBinding
     private var isConnected = false
     private var pulseAnim: ObjectAnimator? = null
+    private var dashAnim: ObjectAnimator? = null
+    private var breathAnim: ObjectAnimator? = null
+    private var pendingAction: String = ACTION_NONE
     private var currentTopAd: AdItem? = null
     private var lastUp: Long = 0L
     private var lastDown: Long = 0L
@@ -50,7 +62,7 @@ class MainActivity : AppCompatActivity() {
         if (result.resultCode == Activity.RESULT_OK) {
             startVpnService()
         } else {
-            Toast.makeText(this, "VPN permission denied", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.vpn_denied, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -60,15 +72,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val adGateLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        when (pendingAction) {
+            ACTION_CONNECT -> prepareAndConnect()
+            ACTION_RECONNECT -> prepareAndConnect()
+        }
+        pendingAction = ACTION_NONE
+    }
+
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 NovaVpnService.ACTION_STATUS -> {
                     val connected = intent.getBooleanExtra(NovaVpnService.EXTRA_CONNECTED, false)
                     val reason = intent.getStringExtra(NovaVpnService.EXTRA_REASON) ?: ""
-                    setConnectedUi(connected)
                     if (!connected && reason.startsWith("error")) {
-                        Toast.makeText(this@MainActivity, reason, Toast.LENGTH_SHORT).show()
+                        setConnectedUi(false)
+                        showErrorDialog(reason.removePrefix("error:"))
+                    } else {
+                        setConnectedUi(connected)
                     }
                 }
                 NovaVpnService.ACTION_STATS -> {
@@ -103,11 +125,13 @@ class MainActivity : AppCompatActivity() {
         registerStatusReceiver()
         initAds()
         refreshFromServer()
+        animateEntrance()
     }
 
     private fun setupClicks() {
-        b.btnConnect.setOnClickListener {
-            if (isConnected) disconnectVpn() else connectFlow()
+        b.btnConnect.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            if (isConnected) disconnectFlow() else connectFlow()
         }
         b.cardServer.setOnClickListener {
             serverPicker.launch(Intent(this, ServersActivity::class.java))
@@ -158,7 +182,7 @@ class MainActivity : AppCompatActivity() {
                 b.tvUsed.text = formatBytes(used)
                 b.tvRemaining.text = formatBytes(remaining)
                 val pct = ((used.toDouble() / quota.toDouble()) * 100).toInt().coerceIn(0, 100)
-                b.progressUsage.progress = pct
+                animateProgress(pct)
             }.onFailure {
                 Toast.makeText(this@MainActivity, getString(R.string.error_api), Toast.LENGTH_SHORT).show()
             }
@@ -248,6 +272,7 @@ class MainActivity : AppCompatActivity() {
             serverPicker.launch(Intent(this, ServersActivity::class.java))
             return
         }
+        playTap(b.btnConnect)
         lifecycleScope.launch {
             val p = withContext(Dispatchers.IO) { ApiClient.fetchProfile() }.getOrNull()
             if (p != null) {
@@ -260,23 +285,49 @@ class MainActivity : AppCompatActivity() {
                     return@launch
                 }
             }
-            showConnectAdThen { prepareAndConnect() }
+            setConnectingUi()
+            showChannelAd(AdLockActivity.MODE_CONNECT) { prepareAndConnect() }
         }
     }
 
-    private fun showConnectAdThen(onDone: () -> Unit) {
+    private fun disconnectFlow() {
+        playTap(b.btnConnect)
+        showChannelAd(AdLockActivity.MODE_DISCONNECT) { disconnectVpn() }
+    }
+
+    /**
+     * Full screen channel ad: it only closes once the user has opened the channel and come back,
+     * so the connection / disconnection continues right after that visit.
+     */
+    private fun showChannelAd(mode: String, onDone: () -> Unit) {
         lifecycleScope.launch {
-            val ad = withContext(Dispatchers.IO) { ApiClient.fetchAd("connect") }.getOrNull()
-            if (ad != null && ad.type == "manual" && (!ad.title.isNullOrBlank() || !ad.body.isNullOrBlank())) {
-                Toast.makeText(this@MainActivity, ((ad.title ?: "") + "\n" + (ad.body ?: "")).trim(), Toast.LENGTH_LONG).show()
+            val placement = if (mode == AdLockActivity.MODE_DISCONNECT) "disconnect_full" else "connect_full"
+            val ad = withContext(Dispatchers.IO) { ApiClient.fetchAd(placement) }.getOrNull()
+                ?: withContext(Dispatchers.IO) { ApiClient.fetchAd("connect") }.getOrNull()
+            val url = ad?.click_url?.takeIf { it.isNotBlank() } ?: Prefs.channelUrl
+            if (ad == null && url.isNullOrBlank()) {
+                onDone()
+                return@launch
             }
-            onDone()
+            pendingAction = if (mode == AdLockActivity.MODE_DISCONNECT) ACTION_NONE else ACTION_CONNECT
+            adGateLauncher.launch(Intent(this@MainActivity, AdLockActivity::class.java).apply {
+                putExtra(AdLockActivity.EXTRA_MODE, mode)
+                putExtra(AdLockActivity.EXTRA_TITLE, ad?.title ?: "")
+                putExtra(AdLockActivity.EXTRA_BODY, ad?.body ?: getString(R.string.adlock_hint))
+                putExtra(AdLockActivity.EXTRA_IMAGE, ad?.image_url ?: "")
+                putExtra(AdLockActivity.EXTRA_URL, url ?: "")
+                putExtra(AdLockActivity.EXTRA_AD_ID, ad?.id ?: 0)
+                putExtra(AdLockActivity.EXTRA_PLACEMENT, ad?.placement ?: placement)
+            })
         }
     }
 
     private fun prepareAndConnect() {
         val intent = VpnService.prepare(this)
-        if (intent != null) vpnPrepareLauncher.launch(intent) else startVpnService()
+        if (intent != null) {
+            pendingAction = ACTION_CONNECT
+            vpnPrepareLauncher.launch(intent)
+        } else startVpnService()
     }
 
     private fun startVpnService() {
@@ -290,8 +341,7 @@ class MainActivity : AppCompatActivity() {
             putExtra(NovaVpnService.EXTRA_CONFIG, Prefs.selectedServerConfig)
         }
         ContextCompat.startForegroundService(this, i)
-        b.tvStatus.text = getString(R.string.connecting)
-        b.tvStatusHint.text = getString(R.string.connecting)
+        setConnectingUi()
     }
 
     private fun disconnectVpn() {
@@ -319,36 +369,151 @@ class MainActivity : AppCompatActivity() {
         b.tvDownloadTotal.text = "${getString(R.string.total)}: ${formatBytes(down)}"
     }
 
+    private fun setConnectingUi() {
+        b.tvStatus.text = getString(R.string.connecting)
+        b.tvStatusHint.text = getString(R.string.connecting)
+        b.tvConnectLabel.text = getString(R.string.connecting)
+        b.btnConnect.setBackgroundResource(R.drawable.bg_connect_off)
+        startBreath()
+    }
+
     private fun setConnectedUi(connected: Boolean) {
+        val changed = isConnected != connected
         isConnected = connected
+        stopBreath()
         if (connected) {
             b.tvStatus.text = getString(R.string.connected)
             b.tvStatusHint.text = getString(R.string.status_secure)
             b.tvConnectLabel.text = getString(R.string.disconnect)
             b.tvConnectLabel.setTextColor(ContextCompat.getColor(this, R.color.danger))
             b.btnConnect.setBackgroundResource(R.drawable.bg_connect_on)
+            if (changed) playConnectEffect()
             startPulse()
+            startDashRotation()
         } else {
             b.tvStatus.text = getString(R.string.disconnected)
             b.tvStatusHint.text = getString(R.string.status_not_secure)
             b.tvConnectLabel.text = getString(R.string.connect)
             b.tvConnectLabel.setTextColor(ContextCompat.getColor(this, R.color.accent))
             b.btnConnect.setBackgroundResource(R.drawable.bg_connect_off)
+            if (changed) playDisconnectEffect()
             stopPulse()
+            stopDashRotation()
             b.tvDownloadSpeed.text = "0 B/s"
             b.tvUploadSpeed.text = "0 B/s"
         }
+    }
+
+    // region effects
+
+    private fun animateEntrance() {
+        val blocks = listOf(b.headerBlock, b.cardConnect, b.cardStats, b.cardServer, b.cardUsage, b.adBannerContainer)
+        blocks.forEachIndexed { i, view ->
+            view.alpha = 0f
+            view.translationY = 60f
+            view.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(80L * i)
+                .setDuration(420)
+                .setInterpolator(DecelerateInterpolator(1.6f))
+                .start()
+        }
+        b.flashOverlay.alpha = 0f
+    }
+
+    private fun animateProgress(target: Int) {
+        ValueAnimator.ofInt(b.progressUsage.progress, target).apply {
+            duration = 700
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { b.progressUsage.progress = it.animatedValue as Int }
+            start()
+        }
+    }
+
+    private fun playTap(v: View) {
+        v.animate().scaleX(0.93f).scaleY(0.93f).setDuration(90).withEndAction {
+            v.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(AnticipateInterpolator()).start()
+        }.start()
+    }
+
+    /** Expanding rings, glow flash and a shield kick when the tunnel comes up. */
+    private fun playConnectEffect() {
+        b.ivPower.animate().scaleX(0.4f).scaleY(0.4f).rotation(-140f).setDuration(180).withEndAction {
+            b.ivPower.animate().scaleX(1f).scaleY(1f).rotation(0f).setDuration(320)
+                .setInterpolator(AnticipateInterpolator()).start()
+        }.start()
+        shock(b.shockA, 0L)
+        shock(b.shockB, 180L)
+        flash(R.color.accent, 0.35f)
+        b.ringOuter.animate().alpha(0.6f).setDuration(260).start()
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    /** Red flash, ring collapse and a shake of the status text when the tunnel goes down. */
+    private fun playDisconnectEffect() {
+        flash(R.color.danger, 0.45f)
+        b.ringOuter.animate().alpha(0.15f).setDuration(220).start()
+        b.btnConnect.animate().scaleX(0.86f).scaleY(0.86f).setDuration(120).withEndAction {
+            b.btnConnect.animate().scaleX(1f).scaleY(1f).setDuration(420)
+                .setInterpolator(CycleInterpolator(1.5f)).start()
+        }.start()
+        b.tvStatus.animate().translationX(0f).setDuration(360)
+            .setInterpolator(CycleInterpolator(4f)).start()
+        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    }
+
+    private fun shock(view: View, delay: Long) {
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.alpha = 0.9f
+        view.animate().alpha(0f).scaleX(1.7f).scaleY(1.7f).setStartDelay(delay).setDuration(620)
+            .setInterpolator(AccelerateInterpolator()).withEndAction {
+                view.alpha = 0f
+                view.scaleX = 1f
+                view.scaleY = 1f
+            }.start()
+    }
+
+    private fun flash(colorRes: Int, peakAlpha: Float) {
+        b.flashOverlay.animate().cancel()
+        b.flashOverlay.backgroundTintList =
+            android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, colorRes))
+        b.flashOverlay.alpha = peakAlpha
+        b.flashOverlay.animate().alpha(0f).setDuration(520)
+            .setInterpolator(AccelerateInterpolator()).start()
+    }
+
+    private fun startBreath() {
+        stopBreath()
+        breathAnim = ObjectAnimator.ofPropertyValuesHolder(
+            b.btnConnect,
+            PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.06f, 1f),
+            PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.06f, 1f)
+        ).apply {
+            duration = 1100
+            repeatCount = ObjectAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+            start()
+        }
+    }
+
+    private fun stopBreath() {
+        breathAnim?.cancel()
+        breathAnim = null
+        b.btnConnect.scaleX = 1f
+        b.btnConnect.scaleY = 1f
     }
 
     private fun startPulse() {
         stopPulse()
         pulseAnim = ObjectAnimator.ofPropertyValuesHolder(
             b.ringOuter,
-            PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.25f, 1f),
-            PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.25f, 1f),
-            PropertyValuesHolder.ofFloat(View.ALPHA, 0.25f, 0.05f, 0.25f)
+            PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.22f, 1f),
+            PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.22f, 1f),
+            PropertyValuesHolder.ofFloat(View.ALPHA, 0.5f, 0.12f, 0.5f)
         ).apply {
-            duration = 1600
+            duration = 1800
             repeatCount = ObjectAnimator.INFINITE
             interpolator = AccelerateDecelerateInterpolator()
             start()
@@ -360,12 +525,50 @@ class MainActivity : AppCompatActivity() {
         pulseAnim = null
         b.ringOuter.scaleX = 1f
         b.ringOuter.scaleY = 1f
-        b.ringOuter.alpha = 0.25f
+        b.ringOuter.alpha = 0.35f
+    }
+
+    private fun startDashRotation() {
+        stopDashRotation()
+        b.ringDash.alpha = 0.85f
+        dashAnim = ObjectAnimator.ofFloat(b.ringDash, View.ROTATION, 0f, 360f).apply {
+            duration = 9000
+            repeatCount = ObjectAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator()
+            start()
+        }
+    }
+
+    private fun stopDashRotation() {
+        dashAnim?.cancel()
+        dashAnim = null
+        b.ringDash.alpha = 0f
+        b.ringDash.rotation = 0f
+    }
+
+    // endregion
+
+    private fun showErrorDialog(details: String) {
+        if (isFinishing) return
+        AlertDialog.Builder(this)
+            .setTitle(R.string.error_details_title)
+            .setMessage(details.ifBlank { getString(R.string.error_api) })
+            .setPositiveButton(R.string.copy) { d, _ ->
+                runCatching {
+                    val cm = getSystemService(ClipboardManager::class.java)
+                    cm.setPrimaryClip(ClipData.newPlainText("vpn_error", details))
+                }
+                d.dismiss()
+            }
+            .setNegativeButton(R.string.close_ok, null)
+            .show()
     }
 
     override fun onDestroy() {
         try { unregisterReceiver(statusReceiver) } catch (_: Exception) {}
         stopPulse()
+        stopBreath()
+        stopDashRotation()
         super.onDestroy()
     }
 
@@ -373,7 +576,7 @@ class MainActivity : AppCompatActivity() {
         val input = android.widget.EditText(this)
         input.setText(Prefs.apiBaseUrl.ifBlank { com.mitarsom.vpn.BuildConfig.API_BASE_URL })
         input.hint = "https://your-api-domain.com"
-        android.app.AlertDialog.Builder(this)
+        AlertDialog.Builder(this)
             .setTitle("API Base URL")
             .setMessage("آدرس API بات (برای تست) / Enter bot API base URL")
             .setView(input)
@@ -393,7 +596,10 @@ class MainActivity : AppCompatActivity() {
         while (v >= 1024 && i < units.lastIndex) { v /= 1024; i++ }
         return String.format(Locale.US, "%.2f %s", v, units[i])
     }
+
+    companion object {
+        private const val ACTION_NONE = "none"
+        private const val ACTION_CONNECT = "connect"
+        private const val ACTION_RECONNECT = "reconnect"
+    }
 }
-
-
-

@@ -29,28 +29,42 @@ class NovaVpnService : VpnService() {
         initCoreEnvSafe()
     }
 
-    private fun initCoreEnvSafe() {
-        try { Seq.setContext(applicationContext) } catch (_: Throwable) {}
-        try {
-            val baseDir = File(filesDir, "xray").apply { mkdirs() }
-            val assetsDir = File(baseDir, "assets").apply { mkdirs() }
-            copyAssetIfMissing("geoip.dat", File(assetsDir, "geoip.dat"))
-            copyAssetIfMissing("geosite.dat", File(assetsDir, "geosite.dat"))
-            File(assetsDir, ".nomedia").runCatching { createNewFile() }
-            try { Libv2ray.initCoreEnv(assetsDir.absolutePath, deviceIdString()) } catch (_: Throwable) { Libv2ray.initCoreEnv(filesDir.absolutePath, deviceIdString()) }
-        } catch (e: Throwable) {
-            try {
-                val fallback = filesDir.apply { mkdirs() }
-                Libv2ray.initCoreEnv(fallback.absolutePath, deviceIdString())
-            } catch (_: Throwable) {}
+    private fun initCoreEnvSafe(): Boolean {
+        if (coreEnvReady.get()) return true
+        synchronized(this) {
+            if (coreEnvReady.get()) return true
+            try { Seq.setContext(applicationContext) } catch (_: Throwable) {}
+            return try {
+                // The asset path must stay identical for the whole process lifetime: Xray caches
+                // geodata matchers keyed by the path it saw first, and a later core start rejects
+                // them with "failed to reload environment settings".
+                val assetsDir = File(filesDir, "xray-assets").apply { mkdirs() }
+                val geoOk = ensureGeoAsset(assetsDir, "geoip.dat") and ensureGeoAsset(assetsDir, "geosite.dat")
+                File(assetsDir, ".nomedia").runCatching { createNewFile() }
+                Libv2ray.initCoreEnv(assetsDir.absolutePath, deviceIdString())
+                coreEnvReady.set(true)
+                geoAssetsOk = geoOk
+                true
+            } catch (t: Throwable) {
+                lastInitError = "${t.javaClass.simpleName}: ${t.message}"
+                false
+            }
         }
     }
 
-    private fun copyAssetIfMissing(name: String, out: File) {
-        if (out.exists() && out.length() > 0) return
-        try {
-            assets.open(name).use { input -> out.outputStream().use { output -> input.copyTo(output) } }
-        } catch (_: Throwable) {}
+    private fun ensureGeoAsset(dir: File, name: String): Boolean {
+        val out = File(dir, name)
+        if (out.exists() && out.length() > MIN_GEO_SIZE) return true
+        if (out.exists()) out.delete()
+        return try {
+            assets.open(name).use { input ->
+                out.outputStream().use { output -> input.copyTo(output) }
+            }
+            out.length() > MIN_GEO_SIZE
+        } catch (_: Throwable) {
+            if (out.exists()) out.delete()
+            false
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -72,8 +86,11 @@ class NovaVpnService : VpnService() {
     private fun startTunnel(configLink: String) {
         stopTunnel(silent = true)
         try {
-            initCoreEnvSafe()
-            val configJson = V2rayConfigBuilder.build(configLink)
+            if (!initCoreEnvSafe()) {
+                sendStatus(false, "error:core env init failed: ${lastInitError ?: "unknown"} (geoAssets=${if (geoAssetsOk) "ok" else "missing"})")
+                return
+            }
+            val fullConfig = V2rayConfigBuilder.build(configLink)
 
             val builder = Builder()
                 .setSession("AyandeVPN")
@@ -101,11 +118,22 @@ class NovaVpnService : VpnService() {
                 override fun startup(): Long = 0
             })
             coreController = controller
-            try {
-                controller.startLoop(configJson, fd)
-            } catch (t: Throwable) {
-                val msg = (t.message ?: t.javaClass.simpleName).take(220)
-                sendStatus(false, "error:$msg")
+
+            var coreError: String? = null
+            // Second attempt drops routing rules: geodata-backed rules are the usual reason a
+            // startLoop is rejected inside the core, and a direct tunnel is better than none.
+            for (config in listOf(fullConfig, V2rayConfigBuilder.withoutGeoRules(fullConfig))) {
+                try {
+                    controller.startLoop(config, fd)
+                    coreError = null
+                    break
+                } catch (t: Throwable) {
+                    coreError = (t.message ?: t.javaClass.simpleName).take(1400)
+                    try { controller.stopLoop() } catch (_: Throwable) {}
+                }
+            }
+            if (coreError != null) {
+                sendStatus(false, "error:core init failed: $coreError (geoAssets=${if (geoAssetsOk) "ok" else "missing"}, env=${if (coreEnvReady.get()) "ok" else "fail"})")
                 stopTunnel(silent = true)
                 return
             }
@@ -123,7 +151,7 @@ class NovaVpnService : VpnService() {
         } catch (t: Throwable) {
             t.printStackTrace()
             running.set(false)
-            val msg = (t.message ?: t.javaClass.simpleName).take(220)
+            val msg = (t.message ?: t.javaClass.simpleName).take(1400)
             sendStatus(false, "error:$msg")
             stopTunnel(silent = true)
         }
@@ -254,6 +282,11 @@ class NovaVpnService : VpnService() {
         const val EXTRA_CONFIG = "config"
         const val EXTRA_UP = "up"
         const val EXTRA_DOWN = "down"
+
+        private const val MIN_GEO_SIZE = 100_000L
+        private val coreEnvReady = AtomicBoolean(false)
+        private var lastInitError: String? = null
+        private var geoAssetsOk = true
     }
 }
 

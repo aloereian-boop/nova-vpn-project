@@ -339,6 +339,7 @@ async def cb_ad_add(cb: CallbackQuery, state: FSMContext):
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🧩 Google AdMob", callback_data="adtype:google")],
         [InlineKeyboardButton(text="✋ تبلیغ دستی (Telegram/Manual)", callback_data="adtype:manual")],
+        [InlineKeyboardButton(text="📢 فول‌اسکرین قفل کانال / Channel lock", callback_data="adtype:channel")],
         [InlineKeyboardButton(text="⬅️ بازگشت", callback_data="m:ads")],
     ])
     await cb.message.edit_text("نوع تبلیغ را انتخاب کنید / Choose ad type:", reply_markup=kb)
@@ -352,7 +353,9 @@ async def ad_type(cb: CallbackQuery, state: FSMContext):
     await state.set_state(AddAd.placement)
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="بالای صفحه / Top banner", callback_data="adpl:top")],
-        [InlineKeyboardButton(text="موقع اتصال / On connect", callback_data="adpl:connect")],
+        [InlineKeyboardButton(text="موقع اتصال (متن کوتاه) / On connect", callback_data="adpl:connect")],
+        [InlineKeyboardButton(text="📺 فول‌اسکرین موقع اتصال / Full screen on connect", callback_data="adpl:connect_full")],
+        [InlineKeyboardButton(text="📺 فول‌اسکرین موقع قطع / Full screen on disconnect", callback_data="adpl:disconnect_full")],
         [InlineKeyboardButton(text="نوتیفیکیشن / Notification", callback_data="adpl:notification")],
     ])
     await cb.message.edit_text("جایگاه تبلیغ؟ / Placement?", reply_markup=kb)
@@ -423,10 +426,14 @@ async def ad_click_url(msg: Message, state: FSMContext):
     v = msg.text.strip()
     if v == "-": v = ""
     data = await state.get_data()
+    ad_type = data.get("type", "manual")
+    if ad_type == "channel" and v and not v.startswith("http"):
+        v = "https://t.me/" + v.lstrip("@").strip("/")
     data["click_url"] = v
-    aid = upsert_ad("manual", data["placement"], 1, data.get("title",""), data.get("body",""), data.get("image_url",""), data.get("click_url",""), "", "")
+    aid = upsert_ad(ad_type, data["placement"], 1, data.get("title",""), data.get("body",""), data.get("image_url",""), data.get("click_url",""), "", "")
     await state.clear()
-    await msg.answer(f"✅ تبلیغ دستی ذخیره شد. ID: {aid}", reply_markup=ads_menu())
+    note = " (تا بازدید کاربر از کانال بسته نمی‌شود)" if ad_type == "channel" else ""
+    await msg.answer(f"✅ تبلیغ ذخیره شد{note}. ID: {aid}", reply_markup=ads_menu())
 
 # --- Users ---
 def users_menu():

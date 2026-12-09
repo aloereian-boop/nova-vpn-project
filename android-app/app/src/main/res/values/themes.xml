@@ -8,4 +8,14 @@
         <item name="android:fontFamily">sans-serif</item>
         <item name="fontFamily">sans-serif</item>
     </style>
+    <style name="Theme.AdLock" parent="Theme.NovaVPN">
+        <item name="android:windowBackground">@drawable/bg_ad_lock</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@style/Animation.AdLock</item>
+    </style>
+
+    <style name="Animation.AdLock" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/ad_lock_fade_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/ad_lock_fade_out</item>
+    </style>
 </resources>

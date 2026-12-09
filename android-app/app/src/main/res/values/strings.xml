@@ -38,4 +38,15 @@
     <string name="speed">Speed</string>
     <string name="total">Total</string>
     <string name="tap_to_connect">Tap to connect</string>
+    <string name="adlock_heading_connect">Join our channel to connect</string>
+    <string name="adlock_heading_disconnect">Join our channel before disconnecting</string>
+    <string name="adlock_open">Open channel &amp; continue</string>
+    <string name="adlock_ok">Got it</string>
+    <string name="adlock_hint">Come back to the app after visiting the channel and this screen closes by itself</string>
+    <string name="adlock_wait">Visit the channel first, then return here</string>
+    <string name="adlock_no_app">Telegram is not installed</string>
+    <string name="error_details_title">Connection failed</string>
+    <string name="copy">Copy</string>
+    <string name="close_ok">Close</string>
+    <string name="vpn_denied">VPN permission denied</string>
 </resources>

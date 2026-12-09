@@ -38,4 +38,15 @@
     <string name="speed">سرعت</string>
     <string name="total">مجموع</string>
     <string name="tap_to_connect">برای اتصال ضربه بزنید</string>
+    <string name="adlock_heading_connect">برای اتصال در کانال عضو شوید</string>
+    <string name="adlock_heading_disconnect">قبل از قطع، کانال را ببینید</string>
+    <string name="adlock_open">ورود به کانال و ادامه</string>
+    <string name="adlock_ok">باشه</string>
+    <string name="adlock_hint">بعد از دیدن کانال به این برنامه برگردید؛ این صفحه خودش بسته می‌شود</string>
+    <string name="adlock_wait">اول وارد کانال شوید، بعد برگردید تا بسته شود</string>
+    <string name="adlock_no_app">تلگرام روی دستگاه نصب نیست</string>
+    <string name="error_details_title">اتصال برقرار نشد</string>
+    <string name="copy">کپی</string>
+    <string name="close_ok">بستن</string>
+    <string name="vpn_denied">مجوز VPN داده نشد</string>
 </resources>
