@@ -136,18 +136,9 @@ class NovaVpnService : VpnService() {
                 try {
                     val controller = coreController
                     if (controller != null && controller.isRunning) {
-                        val stats = controller.queryStats("proxy", "downlink")
-                        val statsUp = controller.queryStats("proxy", "uplink")
-                        // queryStats may return "0" or number; fall back to queryAllOutboundTrafficStats
-                        val down = stats?.trim()?.toLongOrNull()
-                        val up = statsUp?.trim()?.toLongOrNull()
-                        if (up != null || down != null) {
-                            sendStats(up ?: 0L, down ?: 0L)
-                        } else {
-                            val all = controller.queryAllOutboundTrafficStats()
-                            val (u, d) = parseTraffic(all)
-                            sendStats(u, d)
-                        }
+                        val all = controller.queryAllOutboundTrafficStats()
+                        val (up, down) = parseTraffic(all)
+                        sendStats(up, down)
                     }
                 } catch (_: Throwable) {}
                 try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
@@ -265,4 +256,5 @@ class NovaVpnService : VpnService() {
         const val EXTRA_DOWN = "down"
     }
 }
+
 

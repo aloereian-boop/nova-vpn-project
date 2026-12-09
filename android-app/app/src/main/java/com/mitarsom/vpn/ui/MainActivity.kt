@@ -231,7 +231,7 @@ class MainActivity : AppCompatActivity() {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val json = V2rayConfigBuilder.build(config)
-                    Libv2ray.measureOutboundDelay(json, "proxy")
+                    Libv2ray.measureOutboundDelay(json, "https://www.google.com/generate_204")
                 }
             }
             result.onSuccess { delay ->
@@ -394,4 +394,5 @@ class MainActivity : AppCompatActivity() {
         return String.format(Locale.US, "%.2f %s", v, units[i])
     }
 }
+
 
