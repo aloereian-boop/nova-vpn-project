@@ -127,6 +127,15 @@
                 android:textColor="@color/accent"
                 android:textSize="15sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvPing"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Ping: --"
+                android:textColor="@color/text_muted"
+                android:textSize="13sp" />
         </LinearLayout>
 
         <!-- Speed/Traffic stats -->
@@ -394,3 +403,4 @@
 
     </LinearLayout>
 </ScrollView>
+
