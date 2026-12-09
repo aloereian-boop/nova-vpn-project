@@ -565,7 +565,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showErrorDialog(details: String) {
         if (isFinishing) return
-        AlertDialog.Builder(this)
+        val builder = AlertDialog.Builder(this)
             .setTitle(R.string.error_details_title)
             .setMessage(details.ifBlank { getString(R.string.error_api) })
             .setPositiveButton(R.string.copy) { d, _ ->
@@ -576,7 +576,12 @@ class MainActivity : AppCompatActivity() {
                 d.dismiss()
             }
             .setNegativeButton(R.string.close_ok, null)
-            .show()
+        if (details.contains("prohibited")) {
+            builder.setNeutralButton(R.string.select_server) { _, _ ->
+                serverPicker.launch(Intent(this, ServersActivity::class.java))
+            }
+        }
+        builder.show()
     }
 
     override fun onDestroy() {

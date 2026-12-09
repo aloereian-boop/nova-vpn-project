@@ -259,16 +259,18 @@ class NovaVpnService : VpnService() {
         sendBroadcast(i)
     }
 
-    /** Xray reads this as xray.xudp.basekey and rejects anything that is not exactly 32 bytes. */
+    /** Xray base64-decodes this into xray.xudp.basekey, so it must decode to exactly 32 bytes. */
     private fun deviceIdString(): String {
         val raw = try {
             android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "ayande"
         } catch (_: Throwable) { "ayande" }
         return try {
-            java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
-                .joinToString("") { "%02x".format(it) }
+            android.util.Base64.encodeToString(
+                java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray()),
+                android.util.Base64.NO_WRAP
+            )
         } catch (_: Throwable) {
-            raw.padEnd(64, '0').take(64)
+            android.util.Base64.encodeToString(ByteArray(32), android.util.Base64.NO_WRAP)
         }
     }
 
