@@ -78,12 +78,15 @@ object ApiClient {
         val (ok, body) = get("/api/v1/channel/status")
         if (!ok) throw RuntimeException(body)
         val root = gson.fromJson(body, Map::class.java)
+        if (root["ok"] != true) throw RuntimeException("membership check failed")
         val d = root["data"] as? Map<*, *> ?: throw RuntimeException("bad response")
         JoinStatus(
-            verify = d["verify"] as? Boolean ?: true,
+            verify = d["verify"] as? Boolean ?: throw RuntimeException("missing verification policy"),
             bound = d["bound"] as? Boolean ?: false,
             joined = d["joined"] as? Boolean ?: false,
-            reason = d["reason"]?.toString() ?: ""
+            reason = d["reason"]?.toString() ?: "",
+            channel = d["channel"]?.toString() ?: "",
+            botUsername = d["bot_username"]?.toString() ?: ""
         )
     }
 

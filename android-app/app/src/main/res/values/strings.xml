@@ -42,7 +42,7 @@
     <string name="adlock_heading_disconnect">Join our channel before disconnecting</string>
     <string name="adlock_open">Open channel &amp; continue</string>
     <string name="adlock_ok">Got it</string>
-    <string name="adlock_hint">Come back to the app after visiting the channel and this screen closes by itself</string>
+    <string name="adlock_hint">Join the channel using the linked Telegram account, then return here. The screen stays locked until membership is confirmed.</string>
     <string name="adlock_wait">Visit the channel first, then return here</string>
     <string name="adlock_no_app">Telegram is not installed</string>
     <string name="error_details_title">Connection failed</string>
@@ -54,7 +54,10 @@
     <string name="adlock_joined">Membership confirmed</string>
     <string name="adlock_unbound">This app is not linked to Telegram yet</string>
     <string name="adlock_bind">Link app to Telegram bot</string>
-    <string name="adlock_offline">Cannot reach the server, try again in a moment</string>
+    <string name="adlock_offline">Membership could not be checked. The screen remains locked; retrying automatically.</string>
+    <string name="adlock_locked">Membership must be confirmed before continuing</string>
+    <string name="adlock_config_error">The channel is not configured. Contact support; the screen remains locked.</string>
+    <string name="adlock_bot_not_admin">The bot must be a channel administrator to confirm membership. Contact support.</string>
     <string name="notice_title">Notice</string>
     <string name="nav_home">Home</string>
     <string name="nav_servers">Servers</string>

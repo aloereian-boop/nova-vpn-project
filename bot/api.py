@@ -26,29 +26,31 @@ def set_bot(bot):
 
 def channel_handle(raw):
     value = (raw or "").strip().rstrip("/")
-    if not value:
+    if not value or value == "-":
         return ""
     for prefix in ("https://t.me/", "http://t.me/", "t.me/", "https://telegram.me/", "telegram.me/", "@"):
         if value.lower().startswith(prefix):
             value = value[len(prefix):]
             break
-    return value.split("/")[0]
+    return value.split("/")[0].lstrip("@")
 
 
 async def member_status(channel, tg_id):
-    """Returns (joined, reason). Fails open when the bot itself cannot read the membership."""
     if _BOT is None:
-        return True, "bot_offline"
+        return False, "bot_offline"
     try:
+        bot_member = await _BOT.get_chat_member("@" + channel, _BOT.id)
+        if bot_member.status not in {"administrator", "creator"}:
+            return False, "bot_not_admin"
         member = await _BOT.get_chat_member("@" + channel, int(tg_id))
-    except Exception as e:  # aiogram raises TelegramAPIError subclasses
+    except Exception as e:
         text = str(e).lower()
-        if "not an incoming" in text or "not in the chat" in text or "user_not_" in text or "is not a member" in text:
-            return False, "not_member"
         if ("member list is inaccessible" in text or "bot is not a member" in text
                 or "k_chat_member" in text or "chat_not_found" in text or "forbidden" in text):
-            return True, "bot_not_admin"
-        return True, "check_error:" + text[:80]
+            return False, "bot_not_admin"
+        if "not an incoming" in text or "not in the chat" in text or "user_not_" in text or "is not a member" in text:
+            return False, "not_member"
+        return False, "check_error"
     return (member.status in JOIN_OK), member.status
 
 def ok(data=None, **kw):
@@ -187,15 +189,21 @@ async def channel_status(request):
     if not device_id:
         return err("device_id required", 401)
     channel = channel_handle(get_setting("force_join_channel", ""))
-    verify = (get_setting("verify_join", "1") or "1") == "1"
-    if not channel or not verify:
-        return ok({"verify": bool(verify), "bound": True, "joined": True, "channel": channel})
+    verify = get_setting("verify_join", "1") != "0"
     user = get_user_by_device(device_id)
     tg_id = (user or {}).get("tg_id")
+    status = {
+        "verify": verify, "bound": bool(tg_id), "joined": False,
+        "channel": channel, "bot_username": get_setting("bot_username", "") or "",
+    }
+    if not verify:
+        return ok({**status, "reason": "disabled"})
+    if not channel:
+        return ok({**status, "reason": "channel_not_configured"})
     if not tg_id:
-        return ok({"verify": True, "bound": False, "joined": False, "channel": channel})
+        return ok({**status, "reason": "unbound"})
     joined, reason = await member_status(channel, tg_id)
-    return ok({"verify": True, "bound": True, "joined": joined, "reason": reason, "channel": channel})
+    return ok({**status, "joined": joined, "reason": reason})
 
 
 async def get_notice(request):

@@ -21,6 +21,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.doOnLayout
 import androidx.lifecycle.lifecycleScope
 import coil.load
 import com.mitarsom.vpn.R
@@ -61,11 +62,16 @@ class MainActivity : AppCompatActivity() {
     }
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
-    // The gate never returns an action: the tap that follows the closed ad performs the work.
-    private val adGate = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
-    private var lastAdGateOpen = 0L
-    private var lastConnectGateClose = 0L
-    private var lastDisconnectGateClose = 0L
+    private var gateInFlight = false
+    private val adGate = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        gateInFlight = false
+        if (result.resultCode == RESULT_OK) {
+            when (result.data?.getStringExtra(AdLockActivity.EXTRA_PLACEMENT)) {
+                "connect_full" -> ensureVpnPermission()
+                "disconnect_full" -> disconnect()
+            }
+        }
+    }
     private var errorShownFor = ""
 
     private val statusReceiver = object : BroadcastReceiver() {
@@ -91,6 +97,7 @@ class MainActivity : AppCompatActivity() {
         Theming.apply(this)
         appliedTheme = Prefs.theme
         super.onCreate(savedInstanceState)
+        gateInFlight = savedInstanceState?.getBoolean("gate_in_flight") ?: false
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
 
@@ -225,7 +232,7 @@ class MainActivity : AppCompatActivity() {
             "app:servers" -> serverPicker.launch(Intent(this, ServersActivity::class.java))
             "app:usage" -> showUsageDialog()
             "app:connect" -> if (!connected) onConnectTapped()
-            "app:disconnect" -> if (connected) disconnect()
+            "app:disconnect" -> if (connected) onConnectTapped()
             "app:api", "app:settings" -> showApiSettings()
             else -> {
                 if (!Links.open(this, target)) toast(R.string.adlock_no_app)
@@ -312,16 +319,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadBanner(ad: com.mitarsom.vpn.data.AdItem) {
         val unit = ad.admob_unit_id?.takeIf { it.isNotBlank() } ?: "ca-app-pub-3940256099942544/6300978111"
-        runCatching {
-            com.google.android.gms.ads.MobileAds.initialize(this) {}
-            bannerView?.destroy()
-            b.admobTopFrame.removeAllViews()
-            val view = com.google.android.gms.ads.AdView(this)
-            view.setAdSize(com.google.android.gms.ads.AdSize.BANNER)
-            view.adUnitId = unit
-            b.admobTopFrame.addView(view)
-            view.loadAd(com.google.android.gms.ads.AdRequest.Builder().build())
-            bannerView = view
+        b.admobTopFrame.doOnLayout { frame ->
+            if (isFinishing || isDestroyed) return@doOnLayout
+            val width = ((frame.width - frame.paddingLeft - frame.paddingRight) / resources.displayMetrics.density).toInt()
+            if (width <= 0) return@doOnLayout
+            runCatching {
+                com.google.android.gms.ads.MobileAds.initialize(this) {}
+                bannerView?.destroy()
+                b.admobTopFrame.removeAllViews()
+                val view = com.google.android.gms.ads.AdView(this)
+                view.setAdSize(com.google.android.gms.ads.AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(this, width))
+                view.adUnitId = unit
+                b.admobTopFrame.addView(view)
+                view.loadAd(com.google.android.gms.ads.AdRequest.Builder().build())
+                bannerView = view
+            }
         }
     }
 
@@ -338,7 +350,7 @@ class MainActivity : AppCompatActivity() {
     private fun onConnectTapped() {
         b.root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         if (connected) {
-            gateAndRun("disconnect_full", lastDisconnectGateClose) { lastDisconnectGateClose = System.currentTimeMillis(); disconnect() }
+            openGate("disconnect_full")
         } else {
             val link = Prefs.selectedServerConfig
             if (link.isBlank()) {
@@ -355,19 +367,19 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, R.string.quota_exceeded, Toast.LENGTH_LONG).show()
                 return
             }
-            gateAndRun("connect_full", lastConnectGateClose) { lastConnectGateClose = System.currentTimeMillis(); ensureVpnPermission() }
+            openGate("connect_full")
         }
     }
 
-    /** The channel ad may open once; a second tap right after it closes starts the real action. */
-    private fun gateAndRun(placement: String, sinceClose: Long, action: Runnable) {
-        val gateOpen = System.currentTimeMillis() - lastAdGateOpen < 2500
-        if (sinceClose == 0L || gateOpen) {
-            lastAdGateOpen = System.currentTimeMillis()
-            adGate.launch(Intent(this, AdLockActivity::class.java).putExtra(AdLockActivity.EXTRA_PLACEMENT, placement))
-        } else {
-            action.run()
-        }
+    private fun openGate(placement: String) {
+        if (gateInFlight) return
+        gateInFlight = true
+        adGate.launch(Intent(this, AdLockActivity::class.java).putExtra(AdLockActivity.EXTRA_PLACEMENT, placement))
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("gate_in_flight", gateInFlight)
+        super.onSaveInstanceState(outState)
     }
 
     private fun ensureVpnPermission() {

@@ -35,8 +35,15 @@ data class JoinStatus(
     val verify: Boolean,
     val bound: Boolean,
     val joined: Boolean,
-    val reason: String = ""
-)
+    val reason: String = "",
+    val channel: String = "",
+    val botUsername: String = ""
+) {
+    val canProceed: Boolean
+        get() = (!verify && reason == "disabled") ||
+            (verify && bound && joined && channel.isNotBlank() &&
+                reason in setOf("member", "administrator", "creator"))
+}
 
 data class Notice(
     val id: Int,

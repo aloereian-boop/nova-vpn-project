@@ -266,75 +266,74 @@
                         android:text="@string/total"
                         android:textColor="?attr/appTextMuted"
                         android:textSize="11sp" />
-                </LinearLayout>
-
-                <!-- Ad slot, placed under the connection card -->
-                <LinearLayout
-                    android:id="@+id/adTopContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:background="@drawable/bg_ad_card"
-                    android:orientation="vertical"
-                    android:padding="14dp"
-                    android:visibility="gone">
 
                     <LinearLayout
+                        android:id="@+id/adTopContainer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:layout_marginTop="14dp"
+                        android:background="@drawable/bg_ad_card"
+                        android:orientation="vertical"
+                        android:padding="14dp"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/adTopBadge"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="@drawable/bg_pill_accent"
+                                android:paddingHorizontal="8dp"
+                                android:paddingVertical="3dp"
+                                android:text="@string/sponsored"
+                                android:textColor="?attr/appAccent"
+                                android:textSize="9sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/adTopTitle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:textColor="?attr/appText"
+                                android:textSize="13sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:id="@+id/adTopImage"
+                            android:layout_width="match_parent"
+                            android:layout_height="104dp"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_image_placeholder"
+                            android:scaleType="centerCrop"
+                            android:visibility="gone" />
 
                         <TextView
-                            android:id="@+id/adTopBadge"
-                            android:layout_width="wrap_content"
+                            android:id="@+id/adTopBody"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:background="@drawable/bg_pill_accent"
-                            android:paddingHorizontal="8dp"
-                            android:paddingVertical="3dp"
-                            android:text="@string/sponsored"
-                            android:textColor="?attr/appAccent"
-                            android:textSize="9sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/adTopTitle"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="8dp"
-                            android:layout_weight="1"
+                            android:layout_marginTop="6dp"
                             android:ellipsize="end"
-                            android:maxLines="1"
-                            android:textColor="?attr/appText"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
+                            android:maxLines="2"
+                            android:textColor="?attr/appTextMuted"
+                            android:textSize="12sp" />
+
+                        <FrameLayout
+                            android:id="@+id/admobTopFrame"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:visibility="gone" />
                     </LinearLayout>
-
-                    <ImageView
-                        android:id="@+id/adTopImage"
-                        android:layout_width="match_parent"
-                        android:layout_height="104dp"
-                        android:layout_marginTop="8dp"
-                        android:background="@drawable/bg_image_placeholder"
-                        android:scaleType="centerCrop"
-                        android:visibility="gone" />
-
-                    <TextView
-                        android:id="@+id/adTopBody"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:ellipsize="end"
-                        android:maxLines="2"
-                        android:textColor="?attr/appTextMuted"
-                        android:textSize="12sp" />
-
-                    <FrameLayout
-                        android:id="@+id/admobTopFrame"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:visibility="gone" />
                 </LinearLayout>
 
                 <!-- Server -->
