@@ -54,7 +54,7 @@ object Links {
         val path = when {
             raw.startsWith("@") -> raw.drop(1)
             raw.startsWith("tg://") -> return null
-            host != null && host in TG_HOSTS -> raw.substringAfter(raw.lastIndexOf(host) + host.length).trim('/')
+            host != null && host in TG_HOSTS -> raw.substring(raw.indexOf(host) + host.length).trim('/')
             host == null && !raw.contains('/') -> raw
             else -> return null
         }
