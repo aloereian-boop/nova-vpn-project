@@ -11,15 +11,15 @@ android {
         applicationId = "com.mitarsom.vpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.1.0"
+        versionCode = 4
+        versionName = "1.2.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
 
         // IMPORTANT: set this to your deployed bot API URL (https)
-        buildConfigField("String", "API_BASE_URL", "\"https://YOUR-API-DOMAIN.example.com\"")
+        buildConfigField("String", "API_BASE_URL", "\"https://quick-toes-happen.loca.lt\"")
         buildConfigField("String", "API_SECRET", "\"\"")
     }
 
@@ -75,6 +75,7 @@ dependencies {
     implementation("com.airbnb.android:lottie:6.5.2")
     implementation(files("libs/libv2ray.aar"))
 }
+
 
 
 

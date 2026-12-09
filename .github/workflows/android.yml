@@ -27,6 +27,12 @@ jobs:
           mkdir -p android-app/app/libs
           curl -L -o android-app/app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.2/libv2ray.aar
 
+      - name: Download geo assets
+        run: |
+          mkdir -p android-app/app/src/main/assets
+          curl -L -o android-app/app/src/main/assets/geoip.dat https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat
+          curl -L -o android-app/app/src/main/assets/geosite.dat https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat
+
       - name: Build debug APK
         working-directory: android-app
         run: gradle assembleDebug
@@ -36,3 +42,4 @@ jobs:
         with:
           name: AyandeVPN-debug-apk
           path: android-app/app/build/outputs/apk/debug/*.apk
+

@@ -26,14 +26,31 @@ class NovaVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
+        initCoreEnvSafe()
+    }
+
+    private fun initCoreEnvSafe() {
+        try { Seq.setContext(applicationContext) } catch (_: Throwable) {}
         try {
-            Seq.setContext(applicationContext)
             val baseDir = File(filesDir, "xray").apply { mkdirs() }
             val assetsDir = File(baseDir, "assets").apply { mkdirs() }
+            copyAssetIfMissing("geoip.dat", File(assetsDir, "geoip.dat"))
+            copyAssetIfMissing("geosite.dat", File(assetsDir, "geosite.dat"))
+            File(assetsDir, ".nomedia").runCatching { createNewFile() }
             Libv2ray.initCoreEnv(assetsDir.absolutePath, deviceIdString())
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (e: Throwable) {
+            try {
+                val fallback = filesDir.apply { mkdirs() }
+                Libv2ray.initCoreEnv(fallback.absolutePath, deviceIdString())
+            } catch (_: Throwable) {}
         }
+    }
+
+    private fun copyAssetIfMissing(name: String, out: File) {
+        if (out.exists() && out.length() > 0) return
+        try {
+            assets.open(name).use { input -> out.outputStream().use { output -> input.copyTo(output) } }
+        } catch (_: Throwable) {}
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -55,24 +72,26 @@ class NovaVpnService : VpnService() {
     private fun startTunnel(configLink: String) {
         stopTunnel(silent = true)
         try {
+            initCoreEnvSafe()
             val configJson = V2rayConfigBuilder.build(configLink)
 
             val builder = Builder()
                 .setSession("AyandeVPN")
                 .setMtu(1500)
-                .addAddress("10.10.0.2", 32)
+                .addAddress("10.10.0.2", 30)
                 .addRoute("0.0.0.0", 0)
                 .addDnsServer("1.1.1.1")
                 .addDnsServer("8.8.8.8")
                 .addDisallowedApplication(packageName)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
-            } catch (_: Exception) {}
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) builder.setBlocking(true)
+            } catch (_: Throwable) {}
 
             vpnInterface = builder.establish()
             val fd = vpnInterface?.fd ?: -1
             if (fd < 0) {
-                sendStatus(false, "tun_failed")
+                sendStatus(false, "error:tun_failed")
                 return
             }
 
@@ -82,17 +101,30 @@ class NovaVpnService : VpnService() {
                 override fun startup(): Long = 0
             })
             coreController = controller
-            controller.startLoop(configJson, fd)
+            try {
+                controller.startLoop(configJson, fd)
+            } catch (t: Throwable) {
+                val msg = (t.message ?: t.javaClass.simpleName).take(220)
+                sendStatus(false, "error:$msg")
+                stopTunnel(silent = true)
+                return
+            }
 
             Thread.sleep(1500)
-            val ok = controller.isRunning
+            val ok = try { controller.isRunning } catch (_: Throwable) { false }
             running.set(ok)
-            sendStatus(ok, if (ok) "connected" else "start_failed")
-            if (ok) startStatsLoop() else stopTunnel(silent = true)
-        } catch (e: Exception) {
-            e.printStackTrace()
+            if (ok) {
+                sendStatus(true, "connected")
+                startStatsLoop()
+            } else {
+                sendStatus(false, "error:core_not_running")
+                stopTunnel(silent = true)
+            }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             running.set(false)
-            sendStatus(false, "error:${e.message?.take(80)}")
+            val msg = (t.message ?: t.javaClass.simpleName).take(220)
+            sendStatus(false, "error:$msg")
             stopTunnel(silent = true)
         }
     }
@@ -104,11 +136,20 @@ class NovaVpnService : VpnService() {
                 try {
                     val controller = coreController
                     if (controller != null && controller.isRunning) {
-                        val stats = controller.queryAllOutboundTrafficStats()
-                        val (up, down) = parseTraffic(stats)
-                        sendStats(up, down)
+                        val stats = controller.queryStats("proxy", "downlink")
+                        val statsUp = controller.queryStats("proxy", "uplink")
+                        // queryStats may return "0" or number; fall back to queryAllOutboundTrafficStats
+                        val down = stats?.trim()?.toLongOrNull()
+                        val up = statsUp?.trim()?.toLongOrNull()
+                        if (up != null || down != null) {
+                            sendStats(up ?: 0L, down ?: 0L)
+                        } else {
+                            val all = controller.queryAllOutboundTrafficStats()
+                            val (u, d) = parseTraffic(all)
+                            sendStats(u, d)
+                        }
                     }
-                } catch (_: Exception) {}
+                } catch (_: Throwable) {}
                 try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
             }
         }.also { it.isDaemon = true; it.start() }
@@ -136,24 +177,23 @@ class NovaVpnService : VpnService() {
                     if (v.isJsonObject) read(v.asJsonObject)
                 }
             }
-            // sometimes top-level
             if (up == 0L && down == 0L && (obj.has("uplink") || obj.has("downlink"))) read(obj)
             up to down
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             try {
                 val up = Regex("\"uplink\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toLong() ?: 0L
                 val down = Regex("\"downlink\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toLong() ?: 0L
                 up to down
-            } catch (_: Exception) { 0L to 0L }
+            } catch (_: Throwable) { 0L to 0L }
         }
     }
 
     private fun stopTunnel(silent: Boolean = false) {
         running.set(false)
         stopStatsLoop()
-        try { coreController?.stopLoop() } catch (_: Exception) {}
+        try { coreController?.stopLoop() } catch (_: Throwable) {}
         coreController = null
-        try { vpnInterface?.close() } catch (_: Exception) {}
+        try { vpnInterface?.close() } catch (_: Throwable) {}
         vpnInterface = null
         if (!silent) sendStatus(false, "disconnected")
     }
@@ -200,7 +240,7 @@ class NovaVpnService : VpnService() {
     private fun deviceIdString(): String {
         return try {
             android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "ayande"
-        } catch (_: Exception) { "ayande" }
+        } catch (_: Throwable) { "ayande" }
     }
 
     override fun onDestroy() {
