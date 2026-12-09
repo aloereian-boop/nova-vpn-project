@@ -27,40 +27,13 @@ import com.mitarsom.vpn.R
 import com.mitarsom.vpn.data.ApiClient
 import com.mitarsom.vpn.data.Prefs
 import com.mitarsom.vpn.data.AdItem
-imporpackage com.mitarsom.vpn.ui
-
-import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
-import android.app.Activity
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.net.VpnService
-import android.net.Uri
-import android.os.Build
-import android.os.Bundle
-import android.view.View
-import android.view.animation.AccelerateDecelerateInterpolator
-import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.lifecycleScope
-import coil.load
-import com.google.android.gms.ads.AdRequest
-import com.google.android.gms.ads.AdSize
-import com.google.android.gms.ads.AdView
-import com.google.android.gms.ads.MobileAds
-import com.mitarsom.vpn.R
-import com.mitarsom.vpn.data.ApiClient
-import com.mitarsom.vpn.data.Prefs
-import com.mitarsom.vpn.data.AdItem
 import com.mitarsom.vpn.databinding.ActivityMainBinding
 import com.mitarsom.vpn.vpn.NovaVpnService
+import com.mitarsom.vpn.vpn.V2rayConfigBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import libv2ray.Libv2ray
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -187,7 +160,6 @@ class MainActivity : AppCompatActivity() {
                 val pct = ((used.toDouble() / quota.toDouble()) * 100).toInt().coerceIn(0, 100)
                 b.progressUsage.progress = pct
             }.onFailure {
-                // show subtle hint only if nothing loaded
                 Toast.makeText(this@MainActivity, getString(R.string.error_api), Toast.LENGTH_SHORT).show()
             }
             loadTopAd()
@@ -209,7 +181,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadTopAd() {
         lifecycleScope.launch {
-            val ad = withContext(Dispatchers.IO) { ApiClient.fetchAd("bottom") }.getOrNull() ?: withContext(Dispatchers.IO) { ApiClient.fetchAd("top") }.getOrNull() ?: return@launch
+            val ad = withContext(Dispatchers.IO) { ApiClient.fetchAd("bottom") }.getOrNull()
+                ?: withContext(Dispatchers.IO) { ApiClient.fetchAd("top") }.getOrNull()
+                ?: return@launch
             currentTopAd = ad
             b.adBannerContainer.visibility = View.VISIBLE
             if (ad.type == "google") {
@@ -257,12 +231,11 @@ class MainActivity : AppCompatActivity() {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val json = V2rayConfigBuilder.build(config)
-                    val delay = Libv2ray.measureOutboundDelay(json, "proxy")
-                    delay
+                    Libv2ray.measureOutboundDelay(json, "proxy")
                 }
             }
             result.onSuccess { delay ->
-                b.tvPing.text = if (delay > 0) "Ping:  ms" else "Ping: timeout"
+                b.tvPing.text = if (delay > 0) "Ping: ${delay} ms" else "Ping: timeout"
             }.onFailure {
                 b.tvPing.text = "Ping: error"
             }
@@ -310,8 +283,8 @@ class MainActivity : AppCompatActivity() {
         lastUp = 0L; lastDown = 0L; lastStatsAt = 0L
         b.tvDownloadSpeed.text = "0 B/s"
         b.tvUploadSpeed.text = "0 B/s"
-        b.tvDownloadTotal.text = "Total: 0 B"
-        b.tvUploadTotal.text = "Total: 0 B"
+        b.tvDownloadTotal.text = "${getString(R.string.total)}: 0 B"
+        b.tvUploadTotal.text = "${getString(R.string.total)}: 0 B"
         val i = Intent(this, NovaVpnService::class.java).apply {
             action = NovaVpnService.ACTION_CONNECT
             putExtra(NovaVpnService.EXTRA_CONFIG, Prefs.selectedServerConfig)
@@ -326,7 +299,6 @@ class MainActivity : AppCompatActivity() {
         startService(i)
         setConnectedUi(false)
         lifecycleScope.launch(Dispatchers.IO) {
-            // report session totals roughly (up+down as used)
             val total = (lastUp + lastDown)
             if (total > 0) ApiClient.reportUsage(total, 0)
         }
@@ -422,6 +394,3 @@ class MainActivity : AppCompatActivity() {
         return String.format(Locale.US, "%.2f %s", v, units[i])
     }
 }
-
-
-
