@@ -27,6 +27,7 @@ object ApiClient {
             .url("${base()}$path")
             .addHeader("X-Device-Id", Prefs.deviceId)
             .addHeader("X-API-Secret", BuildConfig.API_SECRET)
+            .addHeader("bypass-tunnel-reminder", "true")
             .build()
         client.newCall(req).execute().use { resp ->
             val body = resp.body?.string() ?: ""
@@ -41,6 +42,7 @@ object ApiClient {
             .post(payload.toRequestBody(jsonType))
             .addHeader("X-Device-Id", Prefs.deviceId)
             .addHeader("X-API-Secret", BuildConfig.API_SECRET)
+            .addHeader("bypass-tunnel-reminder", "true")
             .build()
         client.newCall(req).execute().use { resp ->
             val body = resp.body?.string() ?: ""
@@ -52,7 +54,13 @@ object ApiClient {
         val (ok, body) = post("/api/v1/register", mapOf("device_id" to Prefs.deviceId, "lang" to Prefs.lang))
         if (!ok) throw RuntimeException("register failed: $body")
         val type = object : TypeToken<Map<String, Any>>() {}.type
-        gson.fromJson<Map<String, Any>>(body, type)
+        val root: Map<String, Any> = gson.fromJson(body, type)
+        val settings = (root["data"] as? Map<*, *>)?.get("settings") as? Map<*, *>
+        when (val channel = settings?.get("force_join_channel")?.toString()?.trim()) {
+            null, "", "-" -> Unit
+            else -> Prefs.channelUrl = if (channel.contains("/")) channel else "https://t.me/$channel"
+        }
+        root
     }
 
     fun fetchServers(): Result<List<ServerItem>> = runCatching {

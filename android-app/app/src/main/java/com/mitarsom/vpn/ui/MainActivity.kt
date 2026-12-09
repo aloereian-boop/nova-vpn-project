@@ -447,7 +447,7 @@ class MainActivity : AppCompatActivity() {
         shock(b.shockB, 180L)
         flash(R.color.accent, 0.35f)
         b.ringOuter.animate().alpha(0.6f).setDuration(260).start()
-        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        b.root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
 
     /** Red flash, ring collapse and a shake of the status text when the tunnel goes down. */
@@ -460,7 +460,7 @@ class MainActivity : AppCompatActivity() {
         }.start()
         b.tvStatus.animate().translationX(0f).setDuration(360)
             .setInterpolator(CycleInterpolator(4f)).start()
-        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        b.root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
     }
 
     private fun shock(view: View, delay: Long) {

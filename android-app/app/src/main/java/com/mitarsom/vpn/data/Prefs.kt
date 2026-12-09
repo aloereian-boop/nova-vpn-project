@@ -45,4 +45,8 @@ object Prefs {
     var apiBaseUrl: String
         get() = sp.getString("api_base_url", "") ?: ""
         set(v) = sp.edit().putString("api_base_url", v).apply()
+
+    var channelUrl: String
+        get() = sp.getString("channel_url", "") ?: ""
+        set(v) = sp.edit().putString("channel_url", v).apply()
 }
