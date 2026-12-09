@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <gradient android:angle="270" android:startColor="#3E5A82" android:endColor="#16233B" />
-    <stroke android:width="2dp" android:color="#33BFE8FF" />
+    <gradient android:angle="270" android:startColor="?attr/appConnectOffStart" android:endColor="?attr/appConnectOffEnd" />
+    <stroke android:width="2dp" android:color="?attr/appConnectOffStroke" />
     <size android:width="180dp" android:height="180dp" />
 </shape>

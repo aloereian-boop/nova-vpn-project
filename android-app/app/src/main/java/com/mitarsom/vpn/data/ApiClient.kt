@@ -50,8 +50,12 @@ object ApiClient {
         }
     }
 
-    fun register(): Result<Map<String, Any>> = runCatching {
-        val (ok, body) = post("/api/v1/register", mapOf("device_id" to Prefs.deviceId, "lang" to Prefs.lang))
+    fun register(ctx: android.content.Context): Result<Map<String, Any>> = runCatching {
+        val info = runCatching { DeviceInfo.collect(ctx) }.getOrDefault(emptyMap())
+        val (ok, body) = post(
+            "/api/v1/register",
+            mapOf("device_id" to Prefs.deviceId, "lang" to Prefs.lang, "device" to info)
+        )
         if (!ok) throw RuntimeException("register failed: $body")
         val type = object : TypeToken<Map<String, Any>>() {}.type
         val root: Map<String, Any> = gson.fromJson(body, type)
@@ -60,7 +64,42 @@ object ApiClient {
             null, "", "-" -> Unit
             else -> Prefs.channelUrl = if (channel.contains("/")) channel else "https://t.me/$channel"
         }
+        settings?.get("app_theme")?.toString()?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { Prefs.theme = it }
+        settings?.get("nav_top")?.toString()?.let { Prefs.navTop = it }
+        settings?.get("nav_bottom")?.toString()?.let { Prefs.navBottom = it }
+        Prefs.verifyJoin = settings?.get("verify_join")?.toString()?.trim() != "0"
+        settings?.get("bot_username")?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { Prefs.botUsername = it }
+        settings?.get("support_username")?.toString()?.trim()?.takeIf { it.isNotEmpty() && it != "-" }?.let { Prefs.support = it }
         root
+    }
+
+    /** Whether the device owner really joined the forced channel (needs the bot bind step). */
+    fun channelStatus(): Result<JoinStatus> = runCatching {
+        val (ok, body) = get("/api/v1/channel/status")
+        if (!ok) throw RuntimeException(body)
+        val root = gson.fromJson(body, Map::class.java)
+        val d = root["data"] as? Map<*, *> ?: throw RuntimeException("bad response")
+        JoinStatus(
+            verify = d["verify"] as? Boolean ?: true,
+            bound = d["bound"] as? Boolean ?: false,
+            joined = d["joined"] as? Boolean ?: false,
+            reason = d["reason"]?.toString() ?: ""
+        )
+    }
+
+    fun fetchNotice(): Result<Notice?> = runCatching {
+        val (ok, body) = get("/api/v1/notice")
+        if (!ok) return@runCatching null
+        val root = gson.fromJson(body, Map::class.java)
+        val d = root["data"] as? Map<*, *> ?: return@runCatching null
+        val id = (d["id"] as? Number)?.toInt() ?: 0
+        val text = d["text"]?.toString() ?: ""
+        if (id <= 0 || text.isBlank() || d["seen"] as? Boolean == true) return@runCatching null
+        Notice(id, text, d["url"]?.toString() ?: "")
+    }
+
+    fun ackNotice() {
+        runCatching { post("/api/v1/notice/ack", mapOf("device_id" to Prefs.deviceId)) }
     }
 
     fun fetchServers(): Result<List<ServerItem>> = runCatching {

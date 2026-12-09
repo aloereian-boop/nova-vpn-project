@@ -1,0 +1,268 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <attr name="appThemeName" format="string"/>
+    <attr name="appAccent" format="color"/>
+    <attr name="appBgBottom" format="color"/>
+    <attr name="appBgMid" format="color"/>
+    <attr name="appBgTop" format="color"/>
+    <attr name="appBtnCenter" format="color"/>
+    <attr name="appBtnEnd" format="color"/>
+    <attr name="appBtnStart" format="color"/>
+    <attr name="appCardBottom" format="color"/>
+    <attr name="appCardMid" format="color"/>
+    <attr name="appCardStroke" format="color"/>
+    <attr name="appCardTop" format="color"/>
+    <attr name="appConnectCenter" format="color"/>
+    <attr name="appConnectEnd" format="color"/>
+    <attr name="appConnectOffEnd" format="color"/>
+    <attr name="appConnectOffStart" format="color"/>
+    <attr name="appConnectOffStroke" format="color"/>
+    <attr name="appConnectStart" format="color"/>
+    <attr name="appConnectStroke" format="color"/>
+    <attr name="appDanger" format="color"/>
+    <attr name="appFlash" format="color"/>
+    <attr name="appGlowAccentCenter" format="color"/>
+    <attr name="appGlowAccentEnd" format="color"/>
+    <attr name="appGlowAccentStart" format="color"/>
+    <attr name="appGlowPrimaryCenter" format="color"/>
+    <attr name="appGlowPrimaryEnd" format="color"/>
+    <attr name="appGlowPrimaryStart" format="color"/>
+    <attr name="appPillFill" format="color"/>
+    <attr name="appPillStroke" format="color"/>
+    <attr name="appPlaceholder" format="color"/>
+    <attr name="appPrimary" format="color"/>
+    <attr name="appPrimary2" format="color"/>
+    <attr name="appRingDash" format="color"/>
+    <attr name="appRingGlowCenter" format="color"/>
+    <attr name="appRingGlowEnd" format="color"/>
+    <attr name="appRingGlowStart" format="color"/>
+    <attr name="appRingStroke" format="color"/>
+    <attr name="appStroke" format="color"/>
+    <attr name="appSuccess" format="color"/>
+    <attr name="appText" format="color"/>
+    <attr name="appTextMuted" format="color"/>
+
+    <style name="Theme.NovaVPN.Aurora" parent="Theme.NovaVPN">
+        <item name="appThemeName">aurora</item>
+        <item name="appAccent">#4DD6FF</item>
+        <item name="appBgBottom">#102A4E</item>
+        <item name="appBgMid">#0B1E3C</item>
+        <item name="appBgTop">#061224</item>
+        <item name="appBtnCenter">#00A3FF</item>
+        <item name="appBtnEnd">#2F7BFF</item>
+        <item name="appBtnStart">#FF2F7BFF</item>
+        <item name="appCardBottom">#101E38</item>
+        <item name="appCardMid">#13233F</item>
+        <item name="appCardStroke">#993D5A8A</item>
+        <item name="appCardTop">#182C4E</item>
+        <item name="appConnectCenter">#00A3FF</item>
+        <item name="appConnectEnd">#2F7BFF</item>
+        <item name="appConnectOffEnd">#101E38</item>
+        <item name="appConnectOffStart">#B09FB3D1</item>
+        <item name="appConnectOffStroke">#334DD6FF</item>
+        <item name="appConnectStart">#FF4DD6FF</item>
+        <item name="appConnectStroke">#664DD6FF</item>
+        <item name="appDanger">#FF6B7A</item>
+        <item name="appFlash">#664DD6FF</item>
+        <item name="appGlowAccentCenter">#2E4DD6FF</item>
+        <item name="appGlowAccentEnd">#004DD6FF</item>
+        <item name="appGlowAccentStart">#594DD6FF</item>
+        <item name="appGlowPrimaryCenter">#332F7BFF</item>
+        <item name="appGlowPrimaryEnd">#002F7BFF</item>
+        <item name="appGlowPrimaryStart">#662F7BFF</item>
+        <item name="appPillFill">#224DD6FF</item>
+        <item name="appPillStroke">#554DD6FF</item>
+        <item name="appPlaceholder">#229FB3D1</item>
+        <item name="appPrimary">#2F7BFF</item>
+        <item name="appPrimary2">#00A3FF</item>
+        <item name="appRingDash">#734DD6FF</item>
+        <item name="appRingGlowCenter">#334DD6FF</item>
+        <item name="appRingGlowEnd">#004DD6FF</item>
+        <item name="appRingGlowStart">#1A2F7BFF</item>
+        <item name="appRingStroke">#664DD6FF</item>
+        <item name="appStroke">#3D5A8A</item>
+        <item name="appSuccess">#4DD6A5</item>
+        <item name="appText">#F4F8FF</item>
+        <item name="appTextMuted">#9FB3D1</item>
+    </style>
+
+    <style name="Theme.NovaVPN.Sunset" parent="Theme.NovaVPN">
+        <item name="appThemeName">sunset</item>
+        <item name="appAccent">#FFD08A</item>
+        <item name="appBgBottom">#54182F</item>
+        <item name="appBgMid">#3A0F26</item>
+        <item name="appBgTop">#250A1C</item>
+        <item name="appBtnCenter">#FFB25F</item>
+        <item name="appBtnEnd">#FF7A45</item>
+        <item name="appBtnStart">#FFFF7A45</item>
+        <item name="appCardBottom">#2B0A1D</item>
+        <item name="appCardMid">#3B1027</item>
+        <item name="appCardStroke">#997A3352</item>
+        <item name="appCardTop">#48142F</item>
+        <item name="appConnectCenter">#FFB25F</item>
+        <item name="appConnectEnd">#FF7A45</item>
+        <item name="appConnectOffEnd">#2B0A1D</item>
+        <item name="appConnectOffStart">#B0E2B3A4</item>
+        <item name="appConnectOffStroke">#33FFD08A</item>
+        <item name="appConnectStart">#FFFFD08A</item>
+        <item name="appConnectStroke">#66FFD08A</item>
+        <item name="appDanger">#FF5C7A</item>
+        <item name="appFlash">#66FFD08A</item>
+        <item name="appGlowAccentCenter">#2EFFD08A</item>
+        <item name="appGlowAccentEnd">#00FFD08A</item>
+        <item name="appGlowAccentStart">#59FFD08A</item>
+        <item name="appGlowPrimaryCenter">#33FF7A45</item>
+        <item name="appGlowPrimaryEnd">#00FF7A45</item>
+        <item name="appGlowPrimaryStart">#66FF7A45</item>
+        <item name="appPillFill">#22FFD08A</item>
+        <item name="appPillStroke">#55FFD08A</item>
+        <item name="appPlaceholder">#22E2B3A4</item>
+        <item name="appPrimary">#FF7A45</item>
+        <item name="appPrimary2">#FFB25F</item>
+        <item name="appRingDash">#73FFD08A</item>
+        <item name="appRingGlowCenter">#33FFD08A</item>
+        <item name="appRingGlowEnd">#00FFD08A</item>
+        <item name="appRingGlowStart">#1AFF7A45</item>
+        <item name="appRingStroke">#66FFD08A</item>
+        <item name="appStroke">#7A3352</item>
+        <item name="appSuccess">#59D9A5</item>
+        <item name="appText">#FFF5EE</item>
+        <item name="appTextMuted">#E2B3A4</item>
+    </style>
+
+    <style name="Theme.NovaVPN.Mint" parent="Theme.NovaVPN">
+        <item name="appThemeName">mint</item>
+        <item name="appAccent">#7DF0C4</item>
+        <item name="appBgBottom">#0F3B29</item>
+        <item name="appBgMid">#0A2A1D</item>
+        <item name="appBgTop">#04150F</item>
+        <item name="appBtnCenter">#5FE3B4</item>
+        <item name="appBtnEnd">#21C08B</item>
+        <item name="appBtnStart">#FF21C08B</item>
+        <item name="appCardBottom">#08201A</item>
+        <item name="appCardMid">#0C2C21</item>
+        <item name="appCardStroke">#991F6B4F</item>
+        <item name="appCardTop">#103A2B</item>
+        <item name="appConnectCenter">#5FE3B4</item>
+        <item name="appConnectEnd">#21C08B</item>
+        <item name="appConnectOffEnd">#08201A</item>
+        <item name="appConnectOffStart">#B09FCBB7</item>
+        <item name="appConnectOffStroke">#337DF0C4</item>
+        <item name="appConnectStart">#FF7DF0C4</item>
+        <item name="appConnectStroke">#667DF0C4</item>
+        <item name="appDanger">#FF7A7A</item>
+        <item name="appFlash">#667DF0C4</item>
+        <item name="appGlowAccentCenter">#2E7DF0C4</item>
+        <item name="appGlowAccentEnd">#007DF0C4</item>
+        <item name="appGlowAccentStart">#597DF0C4</item>
+        <item name="appGlowPrimaryCenter">#3321C08B</item>
+        <item name="appGlowPrimaryEnd">#0021C08B</item>
+        <item name="appGlowPrimaryStart">#6621C08B</item>
+        <item name="appPillFill">#227DF0C4</item>
+        <item name="appPillStroke">#557DF0C4</item>
+        <item name="appPlaceholder">#229FCBB7</item>
+        <item name="appPrimary">#21C08B</item>
+        <item name="appPrimary2">#5FE3B4</item>
+        <item name="appRingDash">#737DF0C4</item>
+        <item name="appRingGlowCenter">#337DF0C4</item>
+        <item name="appRingGlowEnd">#007DF0C4</item>
+        <item name="appRingGlowStart">#1A21C08B</item>
+        <item name="appRingStroke">#667DF0C4</item>
+        <item name="appStroke">#1F6B4F</item>
+        <item name="appSuccess">#4DE0A8</item>
+        <item name="appText">#EEFFF8</item>
+        <item name="appTextMuted">#9FCBB7</item>
+    </style>
+
+    <style name="Theme.NovaVPN.Grape" parent="Theme.NovaVPN">
+        <item name="appThemeName">grape</item>
+        <item name="appAccent">#C4A6FF</item>
+        <item name="appBgBottom">#291856</item>
+        <item name="appBgMid">#1E1140</item>
+        <item name="appBgTop">#140A2B</item>
+        <item name="appBtnCenter">#B388FF</item>
+        <item name="appBtnEnd">#8B5CF6</item>
+        <item name="appBtnStart">#FF8B5CF6</item>
+        <item name="appCardBottom">#1B1034</item>
+        <item name="appCardMid">#231542</item>
+        <item name="appCardStroke">#994B2C7C</item>
+        <item name="appCardTop">#2C1B54</item>
+        <item name="appConnectCenter">#B388FF</item>
+        <item name="appConnectEnd">#8B5CF6</item>
+        <item name="appConnectOffEnd">#1B1034</item>
+        <item name="appConnectOffStart">#B0B9A8DE</item>
+        <item name="appConnectOffStroke">#33C4A6FF</item>
+        <item name="appConnectStart">#FFC4A6FF</item>
+        <item name="appConnectStroke">#66C4A6FF</item>
+        <item name="appDanger">#FF7A9E</item>
+        <item name="appFlash">#66C4A6FF</item>
+        <item name="appGlowAccentCenter">#2EC4A6FF</item>
+        <item name="appGlowAccentEnd">#00C4A6FF</item>
+        <item name="appGlowAccentStart">#59C4A6FF</item>
+        <item name="appGlowPrimaryCenter">#338B5CF6</item>
+        <item name="appGlowPrimaryEnd">#008B5CF6</item>
+        <item name="appGlowPrimaryStart">#668B5CF6</item>
+        <item name="appPillFill">#22C4A6FF</item>
+        <item name="appPillStroke">#55C4A6FF</item>
+        <item name="appPlaceholder">#22B9A8DE</item>
+        <item name="appPrimary">#8B5CF6</item>
+        <item name="appPrimary2">#B388FF</item>
+        <item name="appRingDash">#73C4A6FF</item>
+        <item name="appRingGlowCenter">#33C4A6FF</item>
+        <item name="appRingGlowEnd">#00C4A6FF</item>
+        <item name="appRingGlowStart">#1A8B5CF6</item>
+        <item name="appRingStroke">#66C4A6FF</item>
+        <item name="appStroke">#4B2C7C</item>
+        <item name="appSuccess">#5FE3B4</item>
+        <item name="appText">#F6F1FF</item>
+        <item name="appTextMuted">#B9A8DE</item>
+    </style>
+
+    <style name="Theme.NovaVPN.Ember" parent="Theme.NovaVPN">
+        <item name="appThemeName">ember</item>
+        <item name="appAccent">#FFB27A</item>
+        <item name="appBgBottom">#33231F</item>
+        <item name="appBgMid">#241A18</item>
+        <item name="appBgTop">#171110</item>
+        <item name="appBtnCenter">#FF8A5C</item>
+        <item name="appBtnEnd">#FF5A3C</item>
+        <item name="appBtnStart">#FFFF5A3C</item>
+        <item name="appCardBottom">#241916</item>
+        <item name="appCardMid">#2E211D</item>
+        <item name="appCardStroke">#995E4136</item>
+        <item name="appCardTop">#3C2B25</item>
+        <item name="appConnectCenter">#FF8A5C</item>
+        <item name="appConnectEnd">#FF5A3C</item>
+        <item name="appConnectOffEnd">#241916</item>
+        <item name="appConnectOffStart">#B0CBB0A6</item>
+        <item name="appConnectOffStroke">#33FFB27A</item>
+        <item name="appConnectStart">#FFFFB27A</item>
+        <item name="appConnectStroke">#66FFB27A</item>
+        <item name="appDanger">#FF4D4D</item>
+        <item name="appFlash">#66FFB27A</item>
+        <item name="appGlowAccentCenter">#2EFFB27A</item>
+        <item name="appGlowAccentEnd">#00FFB27A</item>
+        <item name="appGlowAccentStart">#59FFB27A</item>
+        <item name="appGlowPrimaryCenter">#33FF5A3C</item>
+        <item name="appGlowPrimaryEnd">#00FF5A3C</item>
+        <item name="appGlowPrimaryStart">#66FF5A3C</item>
+        <item name="appPillFill">#22FFB27A</item>
+        <item name="appPillStroke">#55FFB27A</item>
+        <item name="appPlaceholder">#22CBB0A6</item>
+        <item name="appPrimary">#FF5A3C</item>
+        <item name="appPrimary2">#FF8A5C</item>
+        <item name="appRingDash">#73FFB27A</item>
+        <item name="appRingGlowCenter">#33FFB27A</item>
+        <item name="appRingGlowEnd">#00FFB27A</item>
+        <item name="appRingGlowStart">#1AFF5A3C</item>
+        <item name="appRingStroke">#66FFB27A</item>
+        <item name="appStroke">#5E4136</item>
+        <item name="appSuccess">#63D6A0</item>
+        <item name="appText">#FFF3EE</item>
+        <item name="appTextMuted">#CBB0A6</item>
+    </style>
+
+    <!-- the manifest theme simply points at the default palette -->
+    <style name="Theme.NovaVPN.Default" parent="Theme.NovaVPN.Aurora" />
+</resources>

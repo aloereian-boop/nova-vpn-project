@@ -14,6 +14,43 @@ from db import (
 
 API_SECRET = os.environ.get("API_SECRET", "change-me-secret")
 
+_BOT = None
+JOIN_OK = {"member", "administrator", "creator"}
+
+
+def set_bot(bot):
+    """api.py runs inside the bot process, so membership checks reuse the live Bot session."""
+    global _BOT
+    _BOT = bot
+
+
+def channel_handle(raw):
+    value = (raw or "").strip().rstrip("/")
+    if not value:
+        return ""
+    for prefix in ("https://t.me/", "http://t.me/", "t.me/", "https://telegram.me/", "telegram.me/", "@"):
+        if value.lower().startswith(prefix):
+            value = value[len(prefix):]
+            break
+    return value.split("/")[0]
+
+
+async def member_status(channel, tg_id):
+    """Returns (joined, reason). Fails open when the bot itself cannot read the membership."""
+    if _BOT is None:
+        return True, "bot_offline"
+    try:
+        member = await _BOT.get_chat_member("@" + channel, int(tg_id))
+    except Exception as e:  # aiogram raises TelegramAPIError subclasses
+        text = str(e).lower()
+        if "not an incoming" in text or "not in the chat" in text or "user_not_" in text or "is not a member" in text:
+            return False, "not_member"
+        if ("member list is inaccessible" in text or "bot is not a member" in text
+                or "k_chat_member" in text or "chat_not_found" in text or "forbidden" in text):
+            return True, "bot_not_admin"
+        return True, "check_error:" + text[:80]
+    return (member.status in JOIN_OK), member.status
+
 def ok(data=None, **kw):
     payload = {"ok": True}
     if data is not None:
@@ -38,7 +75,10 @@ async def register_device(request):
         return err("device_id required")
     lang = body.get("lang", "fa")
     name = body.get("name", "")
-    user = upsert_user(device_id, lang=lang, name=name)
+    info = body.get("device") or {}
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    client_ip = forwarded.split(",")[0].strip() if forwarded else (request.remote or "")
+    user = upsert_user(device_id, lang=lang, name=name, info=info, ip=client_ip)
     settings = all_settings()
     public_settings = {
         "app_name": settings.get("app_name", "Nova VPN"),
@@ -52,6 +92,14 @@ async def register_device(request):
         "top_banner_enabled": settings.get("top_banner_enabled", "1"),
         "connect_ad_enabled": settings.get("connect_ad_enabled", "1"),
         "notif_ad_enabled": settings.get("notif_ad_enabled", "1"),
+        "app_theme": settings.get("app_theme", "aurora"),
+        "nav_top": settings.get("nav_top", ""),
+        "nav_bottom": settings.get("nav_bottom", ""),
+        "verify_join": settings.get("verify_join", "1"),
+        "bot_username": settings.get("bot_username", ""),
+        "broadcast_id": settings.get("broadcast_id", "0"),
+        "broadcast_text": settings.get("broadcast_text", ""),
+        "broadcast_url": settings.get("broadcast_url", ""),
     }
     return ok({"user": user, "settings": public_settings})
 
@@ -133,6 +181,49 @@ async def ad_click(request):
         record_ad_event(int(ad_id), placement, "click", device_id)
     return ok({"recorded": True})
 
+async def channel_status(request):
+    """AdLock screen polls this: the page may only close once the bound account really joined."""
+    device_id = request.headers.get("X-Device-Id", "") or request.query.get("device_id", "")
+    if not device_id:
+        return err("device_id required", 401)
+    channel = channel_handle(get_setting("force_join_channel", ""))
+    verify = (get_setting("verify_join", "1") or "1") == "1"
+    if not channel or not verify:
+        return ok({"verify": bool(verify), "bound": True, "joined": True, "channel": channel})
+    user = get_user_by_device(device_id)
+    tg_id = (user or {}).get("tg_id")
+    if not tg_id:
+        return ok({"verify": True, "bound": False, "joined": False, "channel": channel})
+    joined, reason = await member_status(channel, tg_id)
+    return ok({"verify": True, "bound": True, "joined": joined, "reason": reason, "channel": channel})
+
+
+async def get_notice(request):
+    device_id = request.headers.get("X-Device-Id", "") or request.query.get("device_id", "")
+    try:
+        notice_id = int(get_setting("broadcast_id", "0") or 0)
+    except ValueError:
+        notice_id = 0
+    return ok({
+        "id": notice_id,
+        "text": get_setting("broadcast_text", "") or "",
+        "url": get_setting("broadcast_url", "") or "",
+        "seen": bool(device_id) and (get_setting("notice_seen:" + device_id, "") == str(notice_id)),
+    })
+
+
+async def ack_notice(request):
+    body = await request.json()
+    device_id = (body.get("device_id") or "").strip()
+    if not device_id:
+        return err("device_id required")
+    try:
+        notice_id = int(get_setting("broadcast_id", "0") or 0)
+    except ValueError:
+        notice_id = 0
+    set_setting("notice_seen:" + device_id, str(notice_id))
+    return ok({"acked": notice_id})
+
 # Admin-only (protected by secret) - used by bot or external tools
 async def admin_stats(request):
     if not check_secret(request):
@@ -160,6 +251,9 @@ def create_api_app():
     app.router.add_post("/api/v1/usage", report_usage)
     app.router.add_get("/api/v1/ad", get_ad)
     app.router.add_post("/api/v1/ad/click", ad_click)
+    app.router.add_get("/api/v1/channel/status", channel_status)
+    app.router.add_get("/api/v1/notice", get_notice)
+    app.router.add_post("/api/v1/notice/ack", ack_notice)
     app.router.add_get("/api/v1/admin/stats", admin_stats)
     app.router.add_get("/api/v1/admin/users", admin_list_users)
     return app

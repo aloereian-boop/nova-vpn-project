@@ -95,9 +95,32 @@ def init_db():
             "top_banner_enabled": "1",
             "default_lang": "fa",
             "maintenance": "0",
+            "app_theme": "aurora",
+            "nav_top": "",
+            "nav_bottom": "",
+            "verify_join": "1",
+            "broadcast_id": "0",
+            "broadcast_text": "",
+            "broadcast_url": "",
+            "bot_username": "",
         }
         for k,v in defaults.items():
             cur.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k,v))
+        for col, decl in (
+            ("tg_id", "INTEGER"),
+            ("device_info", "TEXT DEFAULT ''"),
+            ("model", "TEXT DEFAULT ''"),
+            ("brand", "TEXT DEFAULT ''"),
+            ("android", "TEXT DEFAULT ''"),
+            ("app_version", "TEXT DEFAULT ''"),
+            ("network", "TEXT DEFAULT ''"),
+            ("battery", "TEXT DEFAULT ''"),
+            ("ip", "TEXT DEFAULT ''"),
+        ):
+            try:
+                cur.execute(f"ALTER TABLE users ADD COLUMN {col} {decl}")
+            except sqlite3.OperationalError:
+                pass  # already present
         con.commit()
 
 @contextmanager
@@ -148,17 +171,46 @@ def list_admins():
         return [dict(r) for r in con.execute("SELECT * FROM admins ORDER BY created_at DESC").fetchall()]
 
 # Users
-def upsert_user(device_id: str, lang="fa", name=""):
+def upsert_user(device_id: str, lang="fa", name="", info=None, tg_id=None, ip=""):
+    info = info or {}
+    cols = {
+        "device_info": json.dumps(info, ensure_ascii=False) if info else "",
+        "model": str(info.get("model", "") or ""),
+        "brand": str(info.get("brand", "") or info.get("manufacturer", "") or ""),
+        "android": str(info.get("android", "") or ""),
+        "app_version": str(info.get("app_version", "") or ""),
+        "network": str(info.get("network", "") or ""),
+        "battery": str(info.get("battery", "") or ""),
+        "ip": str(ip or ""),
+    }
     with db() as con:
         row = con.execute("SELECT * FROM users WHERE device_id=?", (device_id,)).fetchone()
         if row:
-            con.execute("UPDATE users SET last_seen=?, lang=? WHERE device_id=?", (now_iso(), lang or row["lang"], device_id))
+            sets, vals = ["last_seen=?", "lang=?"], [now_iso(), lang or row["lang"]]
+            for k, v in cols.items():
+                if v:
+                    sets.append(f"{k}=?")
+                    vals.append(v)
+            if tg_id:
+                sets.append("tg_id=?")
+                vals.append(int(tg_id))
+            vals.append(device_id)
+            con.execute(f"UPDATE users SET {', '.join(sets)} WHERE device_id=?", vals)
             con.commit()
             return dict(con.execute("SELECT * FROM users WHERE device_id=?", (device_id,)).fetchone())
         quota_gb = float(get_setting("default_quota_gb", "5") or 5)
         quota_bytes = int(quota_gb * 1024 * 1024 * 1024)
-        con.execute("""INSERT INTO users(device_id,name,lang,quota_bytes,used_bytes,is_blocked,created_at,last_seen)
-                       VALUES(?,?,?,?,0,0,?,?)""", (device_id, name, lang, quota_bytes, now_iso(), now_iso()))
+        record = {
+            "device_id": device_id, "name": name, "lang": lang, "quota_bytes": quota_bytes,
+            "used_bytes": 0, "is_blocked": 0, "created_at": now_iso(), "last_seen": now_iso(),
+            "tg_id": tg_id,
+        }
+        record.update(cols)
+        keys = list(record.keys())
+        con.execute(
+            "INSERT INTO users(%s) VALUES(%s)" % (",".join(keys), ",".join(["?"] * len(keys))),
+            [record[k] for k in keys],
+        )
         con.commit()
         return dict(con.execute("SELECT * FROM users WHERE device_id=?", (device_id,)).fetchone())
 
@@ -166,6 +218,36 @@ def get_user_by_device(device_id: str):
     with db() as con:
         row = con.execute("SELECT * FROM users WHERE device_id=?", (device_id,)).fetchone()
         return dict(row) if row else None
+
+def bind_device_tg(device_id: str, tg_id: int, name: str = ""):
+    """Links a Telegram account to an app install so channel membership can be verified."""
+    with db() as con:
+        row = con.execute("SELECT 1 FROM users WHERE device_id=?", (device_id,)).fetchone()
+        if row:
+            con.execute("UPDATE users SET tg_id=?, last_seen=? WHERE device_id=?", (int(tg_id), now_iso(), device_id))
+        else:
+            quota_gb = float(get_setting("default_quota_gb", "5") or 5)
+            con.execute("""INSERT INTO users(device_id,tg_id,name,lang,quota_bytes,used_bytes,is_blocked,created_at,last_seen)
+                           VALUES(?,?,?,?,?,0,0,?,?)""",
+                        (device_id, int(tg_id), name, "fa", int(quota_gb * 1024 * 1024 * 1024), now_iso(), now_iso()))
+        con.commit()
+    return get_user_by_device(device_id)
+
+def get_user(user_id: int):
+    with db() as con:
+        row = con.execute("SELECT * FROM users WHERE id=?", (int(user_id),)).fetchone()
+        return dict(row) if row else None
+
+def bound_devices_for_tg(tg_id: int):
+    with db() as con:
+        rows = con.execute("SELECT device_id FROM users WHERE tg_id=?", (int(tg_id),)).fetchall()
+        return [r["device_id"] for r in rows]
+
+def count_bound_users():
+    with db() as con:
+        total = con.execute("SELECT COUNT(*) c FROM users").fetchone()["c"]
+        bound = con.execute("SELECT COUNT(*) c FROM users WHERE tg_id IS NOT NULL AND tg_id != 0").fetchone()["c"]
+        return {"total": total, "bound": bound}
 
 def list_users(limit=50, offset=0):
     with db() as con:

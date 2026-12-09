@@ -1,4 +1,5 @@
 import os
+import json
 import asyncio
 import logging
 from datetime import datetime
@@ -17,12 +18,13 @@ from aiohttp import web
 from db import (
     init_db, get_setting, set_setting, all_settings, is_admin, add_admin, remove_admin, list_admins,
     upsert_user, get_user_by_device, list_users, count_users,
+    bind_device_tg, bound_devices_for_tg, get_user, count_bound_users,
     set_user_quota, add_user_usage, reset_user_usage, set_user_block,
     add_server, update_server, delete_server, get_server, list_servers,
     upsert_ad, list_ads, delete_ad, get_active_ad, record_ad_event,
     ad_stats_summary, usage_summary
 )
-from api import create_api_app
+from api import create_api_app, set_bot, channel_handle
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("vpn-bot")
@@ -96,6 +98,13 @@ class SettingsEdit(StatesGroup):
     key = State()
     value = State()
 
+class NavEdit(StatesGroup):
+    lines = State()
+
+class Broadcast(StatesGroup):
+    text = State()
+    url = State()
+
 # --- Helpers ---
 def fmt_bytes(n):
     n = int(n or 0)
@@ -106,11 +115,46 @@ def fmt_bytes(n):
     return f"{n:.2f} PB"
 
 # --- Start / Menu ---
+THEMES = [
+    ("aurora", "🌌 Aurora"),
+    ("sunset", "🌇 Sunset"),
+    ("mint", "🌿 Mint"),
+    ("grape", "🍇 Grape"),
+    ("ember", "🔥 Ember"),
+]
+
+def join_hint():
+    channel = channel_handle(get_setting("force_join_channel", ""))
+    if not channel:
+        return ""
+    return f"\n🔒 برای باز شدن قفل برنامه در کانال <b>@{channel}</b> عضو شوید."
+
 @router.message(CommandStart())
 async def cmd_start(msg: Message):
+    payload = (msg.text or "").split(maxsplit=1)
+    payload = payload[1].strip() if len(payload) > 1 else ""
+    if payload.startswith("bind_"):
+        device_id = payload[5:].strip()
+        if device_id:
+            bind_device_tg(device_id, msg.from_user.id, msg.from_user.username or "")
+            channel = channel_handle(get_setting("force_join_channel", ""))
+            text = "✅ اپ به این اکانت تلگرام متصل شد / App linked to this Telegram account."
+            if channel:
+                text += f"\n📢 حالا در کانال @{channel} عضو شوید و به برنامه برگردید."
+            kb = []
+            if channel:
+                kb.append([InlineKeyboardButton(text=f"📢 عضویت در @{channel}", url="https://t.me/" + channel)])
+            await msg.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=kb) if kb else None)
+            return
     boot = maybe_bootstrap_owner(msg.from_user.id)
     if not admin_only(msg.from_user.id):
-        await msg.answer("⛔️ دسترسی ندارید. / Access denied.\nYour ID: " + str(msg.from_user.id))
+        devices = bound_devices_for_tg(msg.from_user.id)
+        text = "👋 سلام!" + join_hint()
+        if devices:
+            text += f"\n📱 دستگاه‌های متصل: <code>{', '.join(d[:12] for d in devices)}</code>"
+        else:
+            text += "\nاز داخل دکمه‌ی «اتصال به ربات» در اپ، این گفتگو را باز کنید."
+        await msg.answer(text, parse_mode="HTML")
         return
     text = "پنل مدیریت VPN\nVPN Admin Panel"
     if boot:
@@ -452,18 +496,104 @@ async def cb_users(cb: CallbackQuery):
     await cb.message.edit_text("👥 مدیریت کاربران / Users", reply_markup=users_menu())
     await cb.answer()
 
+def device_short(u):
+    model = (u.get("model") or "").strip()
+    brand = (u.get("brand") or "").strip()
+    if brand and brand.lower() not in model.lower():
+        return f"{brand} {model}".strip()
+    return model or "UNKNOWN"
+
+def seen_short(value):
+    text = (value or "").replace("T", " ").split(".")[0]
+    return text[5:] if len(text) >= 16 else text or "-"
+
 @router.callback_query(F.data == "usr:list")
 async def cb_usr_list(cb: CallbackQuery):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
-    users = list_users(limit=20, offset=0)
+    users = list_users(limit=12, offset=0)
     if not users:
         await cb.message.edit_text("کاربری وجود ندارد / No users yet.", reply_markup=users_menu())
         return await cb.answer()
-    text = f"👥 <b>Users</b> (latest 20 / total {count_users()})\n\n"
+    text = f"👥 <b>Users</b> (latest {len(users)} / total {count_users()})\n\n"
+    kb = []
     for u in users:
         status = "⛔️" if u["is_blocked"] else "✅"
-        text += f"{status} <code>{u['device_id'][:18]}</code> | used {fmt_bytes(u['used_bytes'])}/{fmt_bytes(u['quota_bytes'])}\n"
-    await cb.message.edit_text(text, reply_markup=users_menu(), parse_mode="HTML")
+        linked = str(u["tg_id"]) if u.get("tg_id") else "بدون تلگرام"
+        text += (
+            f"{status} <b>{device_short(u)}</b> · Android {u.get('android') or '?'} · v{u.get('app_version') or '?'}\n"
+            f"   <code>{u['device_id'][:14]}</code> · 👤 {linked} · 📶 {u.get('network') or '-'} · 🔋 {u.get('battery') or '-'}\n"
+            f"   📊 {fmt_bytes(u['used_bytes'])} / {fmt_bytes(u['quota_bytes'])} · 🕒 {seen_short(u.get('last_seen'))}\n\n"
+        )
+        kb.append([InlineKeyboardButton(text=f"🔎 {device_short(u)[:20]}", callback_data=f"usr:info:{u['id']}")])
+    kb.append([InlineKeyboardButton(text="⬅️ بازگشت", callback_data="m:users")])
+    if len(text) > 3600:
+        text = text[:3600] + "\n…"
+    await cb.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=kb), parse_mode="HTML")
+    await cb.answer()
+
+DETAIL_KEYS = [
+    ("دستگاه / model", "model"), ("برند / brand", "brand"), ("سازنده / manufacturer", "manufacturer"),
+    ("نام دستگاه / device", "device"), ("محصول / product", "product"), ("برد / board", "board"),
+    ("هارد웨어 / hardware", "hardware"), ("اندروید / android", "android"), ("SDK / sdk_int", "sdk_int"),
+    ("بیلد / incremental", "incremental"), ("نسخه اپ / app_version", "app_version"),
+    ("کد نسخه / app_version_code", "app_version_code"), ("زمان/مکان / locale", "locale"),
+    ("منطقه زمانی / timezone", "timezone"), ("صفحه‌نمایش / screen", "screen"),
+    ("رم (MB) / ram_mb", "ram_mb"), ("حافظه (GB) / storage_gb", "storage_gb"),
+    ("باتری / battery", "battery"), ("اینترنت / network", "network"), ("اپراتور / operator", "operator"),
+    ("نصب‌کننده / installer", "installer"), ("IP / ip", "ip"),
+]
+
+@router.callback_query(F.data.startswith("usr:info:"))
+async def cb_usr_info(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    uid = int(cb.data.split(":")[2])
+    u = get_user(uid)
+    if not u: return await cb.answer("Not found", show_alert=True)
+    info = {}
+    try:
+        info = json.loads(u.get("device_info") or "{}")
+    except Exception:
+        info = {}
+    lines = [f"👤 <b>{device_short(u)}</b>", f"<code>{u['device_id']}</code>", ""]
+    lines.append(f"🆔 آیدی تلگرام: <b>{u['tg_id'] if u.get('tg_id') else 'اتصال نشده (از دکمه اتصال به ربات استفاده کنید)'}</b>")
+    lines.append(f"😎 نام در تلگرام: {u.get('name') or '-'}")
+    lines.append(f"🌐 زبان: {u.get('lang') or '-'}")
+    lines.append(f"⛔️ بلاک: {'بله' if u['is_blocked'] else 'خیر'}")
+    lines.append(f"📊 مصرف: {fmt_bytes(u['used_bytes'])} / {fmt_bytes(u['quota_bytes'])}")
+    lines.append(f"📅 اولین بازدید: {seen_short(u.get('created_at'))} · آخرین: {seen_short(u.get('last_seen'))}")
+    lines.append("")
+    for label, key in DETAIL_KEYS:
+        value = info.get(key) or u.get(key)
+        if value in (None, ""):
+            continue
+        lines.append(f"{label}: <b>{value}</b>")
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⛔️ بلاک/آن‌بلاک", callback_data=f"usr:blockid:{uid}"),
+         InlineKeyboardButton(text="♻️ ریست مصرف", callback_data=f"usr:resetid:{uid}")],
+        [InlineKeyboardButton(text="⬅️ لیست", callback_data="usr:list")],
+    ])
+    text = "\n".join(lines)
+    await cb.message.edit_text(text[:3900], reply_markup=kb, parse_mode="HTML")
+    await cb.answer()
+
+@router.callback_query(F.data.startswith("usr:blockid:"))
+async def cb_usr_blockid(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    u = get_user(int(cb.data.split(":")[2]))
+    if not u: return await cb.answer("Not found", show_alert=True)
+    new_block = not u["is_blocked"]
+    set_user_block(u["device_id"], new_block)
+    await cb.answer("Blocked" if new_block else "Unblocked")
+    await cb_usr_info(cb)
+
+@router.callback_query(F.data.startswith("usr:resetid:"))
+async def cb_usr_resetid(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    u = get_user(int(cb.data.split(":")[2]))
+    if not u: return await cb.answer("Not found", show_alert=True)
+    reset_user_usage(u["device_id"])
+    await cb.answer("Usage reset")
+    await cb_usr_info(cb)
     await cb.answer()
 
 @router.callback_query(F.data == "usr:setquota")
@@ -540,6 +670,12 @@ def settings_menu():
         [InlineKeyboardButton(text=f"نام اپ: {s.get('app_name','MITARSOM VPN')}", callback_data="set:app_name")],
         [InlineKeyboardButton(text=f"پشتیبانی: {s.get('support_username','-') or '-'}", callback_data="set:support_username")],
         [InlineKeyboardButton(text=f"کانال اجباری: {s.get('force_join_channel','-') or '-'}", callback_data="set:force_join_channel")],
+        [InlineKeyboardButton(text=f"قفل با احضای عضویت: {'✅ روشن' if s.get('verify_join','1') == '1' else '❌ خاموش'}", callback_data="toggle:verify_join")],
+        [InlineKeyboardButton(text=f"🎨 تم برنامه: {s.get('app_theme','aurora')}", callback_data="theme:pick")],
+        [InlineKeyboardButton(text="⬆️ نویگیشن بالا", callback_data="nav:top"),
+         InlineKeyboardButton(text="⬇️ نویگیشن پایین", callback_data="nav:bottom")],
+        [InlineKeyboardButton(text="📣 نوتیفیکیشن برای همه", callback_data="bc:send"),
+         InlineKeyboardButton(text="🔐 تست قفل کانال", callback_data="lock:probe")],
         [InlineKeyboardButton(text=f"نگهداری: {s.get('maintenance','0')}", callback_data="set:maintenance")],
         [InlineKeyboardButton(text=f"زبان پیش‌فرض: {s.get('default_lang','fa')}", callback_data="set:default_lang")],
         [InlineKeyboardButton(text="⬅️ بازگشت", callback_data="m:main")],
@@ -551,6 +687,15 @@ async def cb_settings(cb: CallbackQuery):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
     await cb.message.edit_text("⚙️ تنظیمات / Settings\nروی هر مورد بزنید تا تغییر دهید.", reply_markup=settings_menu())
     await cb.answer()
+
+@router.callback_query(F.data.startswith("toggle:"))
+async def cb_toggle_key(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    key = cb.data.split(":", 1)[1]
+    new = "0" if get_setting(key, "1") == "1" else "1"
+    set_setting(key, new)
+    await cb.message.edit_text("⚙️ تنظیمات / Settings", reply_markup=settings_menu())
+    await cb.answer("Saved")
 
 @router.callback_query(F.data.startswith("set:"))
 async def cb_set_key(cb: CallbackQuery, state: FSMContext):
@@ -580,9 +725,130 @@ async def set_value(msg: Message, state: FSMContext):
     await state.clear()
     await msg.answer(f"✅ ذخیره شد / Saved: {key} = {val}", reply_markup=settings_menu())
 
+# --- Theme / Nav / Broadcast ---
+def theme_menu():
+    current = get_setting("app_theme", "aurora")
+    row = []
+    kb = []
+    for key, label in THEMES:
+        row.append(InlineKeyboardButton(text=("✅ " if key == current else "") + label, callback_data="theme:set:" + key))
+        if len(row) == 2:
+            kb.append(row)
+            row = []
+    if row:
+        kb.append(row)
+    kb.append([InlineKeyboardButton(text="⬅️ بازگشت", callback_data="m:settings")])
+    return InlineKeyboardMarkup(inline_keyboard=kb)
+
+@router.callback_query(F.data == "theme:pick")
+async def cb_theme_pick(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    await cb.message.edit_text("🎨 تم برنامه / App theme:", reply_markup=theme_menu())
+    await cb.answer()
+
+@router.callback_query(F.data.startswith("theme:set:"))
+async def cb_theme_set(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    name = cb.data.split(":", 2)[2]
+    set_setting("app_theme", name)
+    await cb.message.edit_text(f"✅ تم به «{name}» تغییر کرد. برنامه را یک‌بار ببندید و باز کنید.", reply_markup=theme_menu())
+    await cb.answer("Theme saved")
+
+@router.callback_query(F.data.startswith("nav:"))
+async def cb_nav_edit(cb: CallbackQuery, state: FSMContext):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    target = cb.data.split(":", 1)[1]
+    await state.set_state(NavEdit.lines)
+    await state.update_data(target=target)
+    current = get_setting("nav_" + target, "") or "-"
+    await cb.message.edit_text(
+        f"🧭 آیتم‌های نویگیشن {'بالا' if target == 'top' else 'پایین'}\n\n"
+        "هر خط یک دکمه: <b>عنوان|لینک</b>\n"
+        "نمونه:\n<code>کانال|@mitarsom</code>\n<code>پشتیبانی|@hhitl</code>\n<code>سرورها|app:servers</code>\n\n"
+        f"مقدار فعلی:\n<code>{current}</code>\n\n"
+        "برای حذف همه، '-' بفرستید.",
+        reply_markup=back_menu("m:settings"), parse_mode="HTML"
+    )
+    await cb.answer()
+
+@router.message(NavEdit.lines)
+async def nav_lines(msg: Message, state: FSMContext):
+    if not admin_only(msg.from_user.id): return
+    data = await state.get_data()
+    target = data["target"]
+    raw = (msg.text or "").strip()
+    if raw == "-":
+        raw = ""
+    set_setting("nav_" + target, raw)
+    await state.clear()
+    await msg.answer(f"✅ نویگیشن {'بالا' if target == 'top' else 'پایین'} ذخیره شد.\n\n{raw or '(خالی)'}")
+
+@router.callback_query(F.data == "bc:send")
+async def cb_broadcast(cb: CallbackQuery, state: FSMContext):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    await state.set_state(Broadcast.text)
+    await cb.message.edit_text("📣 متن نوتیفیکیشن برای همه کاربران را بفرستید:", reply_markup=back_menu("m:settings"))
+    await cb.answer()
+
+@router.message(Broadcast.text)
+async def bc_text(msg: Message, state: FSMContext):
+    if not admin_only(msg.from_user.id): return
+    await state.update_data(text=(msg.text or "").strip())
+    await state.set_state(Broadcast.url)
+    await msg.answer("لینک دکمه (اختیاری) - اگر نمی‌خواهید '-' بفرستید:")
+
+@router.message(Broadcast.url)
+async def bc_url(msg: Message, state: FSMContext):
+    if not admin_only(msg.from_user.id): return
+    data = await state.get_data()
+    url = (msg.text or "").strip()
+    if url == "-":
+        url = ""
+    try:
+        nid = int(get_setting("broadcast_id", "0") or 0) + 1
+    except ValueError:
+        nid = 1
+    set_setting("broadcast_id", str(nid))
+    set_setting("broadcast_text", data.get("text", ""))
+    set_setting("broadcast_url", url)
+    await state.clear()
+    await msg.answer(f"✅ نوتیفیکیشن شماره {nid} برای همه کاربران ارسال می‌شود.\n\n{data.get('text','')}")
+
+@router.callback_query(F.data == "lock:probe")
+async def cb_lock_probe(cb: CallbackQuery, bot: Bot):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    channel = channel_handle(get_setting("force_join_channel", ""))
+    verify = get_setting("verify_join", "1") == "1"
+    stats = count_bound_users()
+    lines = [
+        "🔐 <b>وضعیت قفل کانال</b>",
+        f"کانال: <b>@{channel or 'تنظیم نشده'}</b>",
+        f"احراز عضویت: <b>{'روشن ✅' if verify else 'خاموش ❌'}</b>",
+        f"کاربران ثبت‌شده: <b>{stats['total']}</b> · متصل به تلگرام: <b>{stats['bound']}</b>",
+    ]
+    if channel:
+        try:
+            me = await bot.get_me()
+            member = await bot.get_chat_member("@" + channel, me.id)
+            if member.status in ("administrator", "creator"):
+                lines.append(f"✅ ربات ادمین کانال است ({member.status}) — قفل کار می‌کند.")
+            else:
+                lines.append(f"⚠️ ربات فقط عضو عادی است ({member.status}) — برای احراز عضویت باید ادمین باشد.")
+        except Exception as e:
+            lines.append(f"⛔️ ربات نمی‌تواند کانال را بخواند: <code>{str(e)[:110]}</code>\nربات را ادمین کانال کنید (با حق مدیریت اعضا).")
+    await cb.message.edit_text("\n".join(lines), reply_markup=back_menu("m:settings"), parse_mode="HTML")
+    await cb.answer()
+
 # --- Main ---
 async def on_startup(bot: Bot):
     # set webhook-less polling; start API
+    set_bot(bot)
+    try:
+        me = await bot.get_me()
+        if me.username:
+            set_setting("bot_username", me.username)
+    except Exception as e:
+        log.warning("bot username lookup failed: %s", e)
     app = create_api_app()
     runner = web.AppRunner(app)
     await runner.setup()

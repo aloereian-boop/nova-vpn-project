@@ -1,625 +1,631 @@
 package com.mitarsom.vpn.ui
 
 import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
 import android.animation.ValueAnimator
-import android.app.Activity
+import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Color
 import android.net.VpnService
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
-import android.view.animation.AccelerateInterpolator
-import android.view.animation.AnticipateInterpolator
-import android.view.animation.CycleInterpolator
-import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import coil.load
-import com.google.android.gms.ads.AdRequest
-import com.google.android.gms.ads.AdSize
-import com.google.android.gms.ads.AdView
-import com.google.android.gms.ads.MobileAds
 import com.mitarsom.vpn.R
-import com.mitarsom.vpn.data.AdItem
 import com.mitarsom.vpn.data.ApiClient
 import com.mitarsom.vpn.data.Links
+import com.mitarsom.vpn.data.NavItem
 import com.mitarsom.vpn.data.Prefs
+import com.mitarsom.vpn.data.ServerItem
+import com.mitarsom.vpn.data.Theming
+import com.mitarsom.vpn.data.UserProfile
 import com.mitarsom.vpn.databinding.ActivityMainBinding
 import com.mitarsom.vpn.vpn.NovaVpnService
-import com.mitarsom.vpn.vpn.V2rayConfigBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import libv2ray.Libv2ray
-import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityMainBinding
-    private var isConnected = false
-    private var pulseAnim: ObjectAnimator? = null
-    private var dashAnim: ObjectAnimator? = null
-    private var breathAnim: ObjectAnimator? = null
-    private var pendingAction: String = ACTION_NONE
-    private var currentTopAd: AdItem? = null
-    private var currentHeadAd: AdItem? = null
-    private var lastUp: Long = 0L
-    private var lastDown: Long = 0L
-    private var lastStatsAt: Long = 0L
+    private var connected = false
+    private var pendingProfile: UserProfile? = null
+    private var lastDownTotal = 0L
+    private var lastUpTotal = 0L
+    private var downSpeed = 0L
+    private var upSpeed = 0L
+    private var lastUpTime = 0L
+    private var lastDownTotalAtTick = 0L
+    private var lastUpTotalAtTick = 0L
+    private var tickRunning = false
 
-    private val vpnPrepareLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            startVpnService()
-        } else {
-            Toast.makeText(this, R.string.vpn_denied, Toast.LENGTH_SHORT).show()
-        }
-    }
+    private var breath: ObjectAnimator? = null
+    private var pulse: ObjectAnimator? = null
+    private var dashRotation: ObjectAnimator? = null
 
-    private val serverPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            updateSelectedServerUi()
-        }
+    private val serverPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refreshServerLabel() }
+    private val connectPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) startVpn() else toast(R.string.vpn_denied)
     }
+    private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
-    private val adGateLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        when (pendingAction) {
-            ACTION_CONNECT -> prepareAndConnect()
-            ACTION_RECONNECT -> prepareAndConnect()
-        }
-        pendingAction = ACTION_NONE
-    }
+    // The gate never returns an action: the tap that follows the closed ad performs the work.
+    private val adGate = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+    private var lastAdGateOpen = 0L
+    private var lastConnectGateClose = 0L
+    private var lastDisconnectGateClose = 0L
+    private var errorShownFor = ""
 
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.action) {
-                NovaVpnService.ACTION_STATUS -> {
-                    val connected = intent.getBooleanExtra(NovaVpnService.EXTRA_CONNECTED, false)
-                    val reason = intent.getStringExtra(NovaVpnService.EXTRA_REASON) ?: ""
-                    if (!connected && reason.startsWith("error")) {
-                        setConnectedUi(false)
-                        showErrorDialog(reason.removePrefix("error:"))
-                    } else {
-                        setConnectedUi(connected)
-                    }
+            if (intent == null) return
+            if (intent.action == NovaVpnService.ACTION_STATUS) {
+                val on = intent.getBooleanExtra(NovaVpnService.EXTRA_CONNECTED, false)
+                val reason = intent.getStringExtra(NovaVpnService.EXTRA_REASON) ?: ""
+                setConnected(on)
+                if (!on && reason.startsWith("error:") && errorShownFor != reason) {
+                    errorShownFor = reason
+                    showError(reason.removePrefix("error:"))
                 }
-                NovaVpnService.ACTION_STATS -> {
-                    val up = intent.getLongExtra(NovaVpnService.EXTRA_UP, 0L)
-                    val down = intent.getLongExtra(NovaVpnService.EXTRA_DOWN, 0L)
-                    updateSpeed(up, down)
-                }
+            } else if (intent.action == NovaVpnService.ACTION_STATS) {
+                onStats(intent.getLongExtra(NovaVpnService.EXTRA_UP, 0L), intent.getLongExtra(NovaVpnService.EXTRA_DOWN, 0L))
             }
         }
     }
 
-    override fun attachBaseContext(newBase: Context) {
-        val lang = try {
-            val sp = newBase.getSharedPreferences("nova_prefs", Context.MODE_PRIVATE)
-            sp.getString("lang", "fa") ?: "fa"
-        } catch (_: Exception) { "fa" }
-        val locale = Locale(lang)
-        Locale.setDefault(locale)
-        val config = newBase.resources.configuration
-        config.setLocale(locale)
-        config.setLayoutDirection(locale)
-        super.attachBaseContext(newBase.createConfigurationContext(config))
-    }
+    private var appliedTheme = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Theming.apply(this)
+        appliedTheme = Prefs.theme
         super.onCreate(savedInstanceState)
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
 
-        updateSelectedServerUi()
-        setupClicks()
-        registerStatusReceiver()
-        initAds()
-        refreshFromServer()
-        animateEntrance()
+        if (Prefs.deviceId.isBlank()) {
+            Prefs.deviceId = java.util.UUID.randomUUID().toString()
+        }
+        if (Prefs.apiBaseUrl.isBlank()) Prefs.apiBaseUrl = com.mitarsom.vpn.BuildConfig.API_BASE_URL
+
+        renderState()
+        b.btnConnect.setOnClickListener { onConnectTapped() }
+        b.cardServer.setOnClickListener { serverPicker.launch(Intent(this, ServersActivity::class.java)) }
+        b.ivPower.setColorFilter(Color.WHITE)
+
+        b.btnConnect.setOnLongClickListener {
+            showApiSettings(); true
+        }
+
+        registerReceiverSafely()
+        noticeUrlFromIntent()
+        refreshServerLabel()
+        syncProfile()
+        lifecycleScope.launch {
+            runCatching { withContext(Dispatchers.IO) { ApiClient.register(this@MainActivity) } }
+            runCatching { withContext(Dispatchers.IO) { ApiClient.reportUsage(0, 0) } }.onSuccess { p -> lastDownTotal = p.used_bytes; lastUpTotal = 0L }
+            if (Prefs.theme != appliedTheme) {
+                runOnUiThread { recreate() }
+                return@launch
+            }
+            runOnUiThread {
+                renderNavs()
+                refreshServerLabel()
+                loadAd()
+                checkNotice()
+                askNotificationPermission()
+            }
+        }
     }
 
-    private fun setupClicks() {
-        b.btnConnect.setOnClickListener { v ->
-            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-            if (isConnected) disconnectFlow() else connectFlow()
-        }
-        b.cardServer.setOnClickListener {
-            serverPicker.launch(Intent(this, ServersActivity::class.java))
-        }
-        b.btnLang.setOnClickListener {
-            Prefs.lang = if (Prefs.lang == "fa") "en" else "fa"
-            recreate()
-        }
-        b.btnLang.setOnLongClickListener {
-            showApiDialog(); true
-        }
-        b.tvPing.setOnClickListener { measurePing() }
-        b.adBannerContainer.setOnClickListener { openAd(currentTopAd) }
-        b.adTopContainer.setOnClickListener { openAd(currentHeadAd) }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        noticeUrlFromIntent()
     }
 
-    private fun openAd(ad: AdItem?) {
-        val url = ad?.click_url?.takeIf { it.isNotBlank() } ?: return
-        Links.open(this, url)
-        lifecycleScope.launch(Dispatchers.IO) { ApiClient.reportAdClick(ad.id, ad.placement) }
+    private fun noticeUrlFromIntent() {
+        val url = intent?.getStringExtra(Notices.EXTRA_URL)?.takeIf { it.isNotBlank() } ?: return
+        intent?.removeExtra(Notices.EXTRA_URL)
+        if (!Links.open(this, url)) toast(R.string.adlock_no_app)
     }
 
-    private fun registerStatusReceiver() {
+    override fun onResume() {
+        super.onResume()
+        refreshServerLabel()
+        renderNavs()
+        loadAd()
+        syncProfile()
+        checkNotice()
+    }
+
+    private fun registerReceiverSafely() {
         val filter = IntentFilter().apply {
             addAction(NovaVpnService.ACTION_STATUS)
             addAction(NovaVpnService.ACTION_STATS)
         }
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(statusReceiver, filter)
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                ContextCompat.registerReceiver(this, statusReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(statusReceiver, filter)
+            }
+        } catch (_: Exception) {}
+    }
+
+    // ---------- navigation strips ----------
+
+    private fun parseNav(raw: String): List<NavItem> = raw.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull { line ->
+        val parts = line.split("|", limit = 2)
+        val label = parts[0].trim()
+        if (label.isEmpty()) null else NavItem(label, parts.getOrNull(1)?.trim().orEmpty())
+    }.take(6).toList()
+
+    private fun navDefaults(): Pair<List<NavItem>, List<NavItem>> {
+        val top = parseNav(Prefs.navTop)
+        val bottom = parseNav(Prefs.navBottom).ifEmpty {
+            listOf(
+                NavItem(getString(R.string.nav_home), "app:home"),
+                NavItem(getString(R.string.nav_servers), "app:servers"),
+                NavItem(getString(R.string.your_traffic), "app:usage"),
+                NavItem(getString(R.string.nav_support), Prefs.support.takeIf { it.isNotEmpty() }?.let { "https://t.me/$it" } ?: "app:support")
+            )
+        }
+        return top to bottom
+    }
+
+    private fun renderNavs() {
+        val (top, bottom) = navDefaults()
+        fillNav(b.topNav, top, compact = true)
+        b.topNavScroll.visibility = if (top.isEmpty()) View.GONE else View.VISIBLE
+        fillNav(b.bottomNav, bottom, compact = false)
+    }
+
+    private fun fillNav(container: LinearLayout, items: List<NavItem>, compact: Boolean) {
+        container.removeAllViews()
+        val accent = Theming.attr(this, R.attr.appAccent, Color.parseColor("#4DD6FF"))
+        val muted = Theming.attr(this, R.attr.appTextMuted, Color.parseColor("#9FB3D1"))
+        val gap = dp(if (compact) 6f else 8f)
+        for (item in items) {
+            val tv = TextView(this)
+            tv.text = item.label
+            tv.maxLines = 1
+            tv.textSize = if (compact) 12f else 13f
+            tv.setTextColor(if (compact) muted else accent)
+            tv.setBackgroundResource(R.drawable.bg_nav_pill)
+            tv.setPadding(dp(if (compact) 12f else 16f), dp(if (compact) 7f else 11f), dp(if (compact) 12f else 16f), dp(if (compact) 7f else 11f))
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.marginStart = gap
+            lp.marginEnd = gap
+            tv.layoutParams = lp
+            tv.isClickable = true
+            tv.foreground = ContextCompat.getDrawable(this, R.drawable.ripple_white)
+            tv.setOnClickListener { v ->
+                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onNavClick(item)
+            }
+            container.addView(tv)
         }
     }
 
-    private fun initAds() {
-        try { MobileAds.initialize(this) {} } catch (_: Exception) {}
+    private fun onNavClick(item: NavItem) {
+        when (val target = item.target.trim()) {
+            "", "app:home", "app:main" -> b.mainScroll.smoothScrollTo(0, 0)
+            "app:servers" -> serverPicker.launch(Intent(this, ServersActivity::class.java))
+            "app:usage" -> showUsageDialog()
+            "app:connect" -> if (!connected) onConnectTapped()
+            "app:disconnect" -> if (connected) disconnect()
+            "app:api", "app:settings" -> showApiSettings()
+            else -> {
+                if (!Links.open(this, target)) toast(R.string.adlock_no_app)
+            }
+        }
     }
 
-    private fun refreshFromServer() {
-        lifecycleScope.launch {
-            withContext(Dispatchers.IO) { ApiClient.register() }
-            val profile = withContext(Dispatchers.IO) { ApiClient.fetchProfile() }
-            profile.onSuccess { p ->
-                val used = p.used_bytes
-                val quota = p.quota_bytes.coerceAtLeast(1)
-                val remaining = p.remaining_bytes.coerceAtLeast(0)
-                b.tvUsed.text = formatBytes(used)
-                b.tvRemaining.text = formatBytes(remaining)
-                val pct = ((used.toDouble() / quota.toDouble()) * 100).toInt().coerceIn(0, 100)
-                animateProgress(pct)
-            }.onFailure {
-                Toast.makeText(this@MainActivity, getString(R.string.error_api), Toast.LENGTH_SHORT).show()
+    private fun showUsageDialog() {
+        val p = pendingProfile ?: return toast(R.string.loading)
+        val percent = if (p.quota_bytes > 0) (p.used_bytes * 100 / p.quota_bytes).toInt() else 0
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.your_traffic)
+            .setMessage(
+                "${getString(R.string.used)}: ${fmtBytes(p.used_bytes)}\n" +
+                    "${getString(R.string.quota)}: ${fmtBytes(p.quota_bytes)}\n" +
+                    "${getString(R.string.remaining)}: ${fmtBytes(p.remaining_bytes)}  ($percent%)"
+            )
+            .setPositiveButton(R.string.close_ok, null)
+            .setNeutralButton(R.string.select_server) { _, _ -> serverPicker.launch(Intent(this, ServersActivity::class.java)) }
+            .show()
+    }
+
+    private fun showApiSettings() {
+        val input = EditText(this).apply {
+            hint = Prefs.apiBaseUrl
+            setText(Prefs.apiBaseUrl)
+            setSingleLine()
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("API")
+            .setView(input)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val v = input.text.toString().trim().trimEnd('/')
+                if (v.isNotEmpty()) {
+                    Prefs.apiBaseUrl = v
+                    toast(R.string.loading)
+                    syncProfile()
+                    loadAd()
+                }
             }
-            loadTopAd()
-            loadHeadAd()
-            if (Prefs.selectedServerConfig.isBlank()) {
-                val servers = withContext(Dispatchers.IO) { ApiClient.fetchServers() }
-                servers.onSuccess { list ->
-                    val first = list.firstOrNull()
-                    if (first != null) {
-                        Prefs.selectedServerId = first.id
-                        Prefs.selectedServerName = "${first.flag ?: ""} ${first.name}".trim()
-                        Prefs.selectedServerConfig = first.config
-                        Prefs.selectedServerProtocol = first.protocol
-                        updateSelectedServerUi()
+            .setNegativeButton(R.string.close_ok, null)
+            .show()
+    }
+
+    // ---------- ad slot ----------
+
+    private fun loadAd() {
+        lifecycleScope.launch {
+            val ad = withContext(Dispatchers.IO) {
+                runCatching { ApiClient.fetchAd("top").getOrNull() }.getOrNull()
+                    ?: runCatching { ApiClient.fetchAd("bottom").getOrNull() }.getOrNull()
+            } ?: return@launch
+            runOnUiThread { renderAd(ad) }
+        }
+    }
+
+    private fun renderAd(ad: com.mitarsom.vpn.data.AdItem) {
+        b.adTopContainer.visibility = View.VISIBLE
+        b.adTopContainer.setOnClickListener { openAd(ad) }
+        if (ad.type.equals("google", ignoreCase = true)) {
+            b.adTopTitle.visibility = View.GONE
+            b.adTopBody.visibility = View.GONE
+            b.adTopImage.visibility = View.GONE
+            b.admobTopFrame.visibility = View.VISIBLE
+            loadNativeAd(ad)
+            return
+        }
+        b.admobTopFrame.removeAllViews()
+        b.admobTopFrame.visibility = View.GONE
+        b.adTopTitle.text = ad.title.orEmpty()
+        b.adTopTitle.visibility = if (ad.title.isNullOrBlank()) View.GONE else View.VISIBLE
+        b.adTopBody.text = ad.body.orEmpty()
+        b.adTopBody.visibility = if (ad.body.isNullOrBlank()) View.GONE else View.VISIBLE
+        val image = ad.image_url?.takeIf { it.isNotBlank() }
+        if (image != null) {
+            b.adTopImage.visibility = View.VISIBLE
+            runCatching { b.adTopImage.load(image) }
+        } else {
+            b.adTopImage.visibility = View.GONE
+        }
+    }
+
+    private fun loadNativeAd(ad: com.mitarsom.vpn.data.AdItem) {
+        val unit = ad.admob_unit_id?.takeIf { it.isNotBlank() } ?: "ca-app-pub-3940256099942544/2247696110"
+        runCatching {
+            com.google.android.gms.ads.MobileAds.initialize(this) {}
+            com.google.android.gms.ads.nativead.NativeAdLoader.Builder(this)
+                .setAdUnitId(unit)
+                .setNativeAdOptions(com.google.android.gms.ads.nativead.NativeAdOptions.Builder().build())
+                .forNativeAd { native ->
+                    runOnUiThread {
+                        b.admobTopFrame.removeAllViews()
+                        b.admobTopFrame.addView(buildNativeView(native))
                     }
                 }
-            }
+                .build()
+                .loadAd(com.google.android.gms.ads.AdRequest.Builder().build())
         }
     }
 
-    private fun loadTopAd() {
-        lifecycleScope.launch {
-            val ad = withContext(Dispatchers.IO) { ApiClient.fetchAd("bottom") }.getOrNull() ?: return@launch
-            currentTopAd = ad
-            b.adBannerContainer.visibility = View.VISIBLE
-            renderAd(ad, b.adTitle, b.adBody, b.adImage, b.admobBannerFrame)
+    private fun buildNativeView(native: com.google.android.gms.ads.nativead.NativeAd): View {
+        val view = com.google.android.gms.ads.nativead.NativeAdView(this)
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val headline = TextView(this).apply {
+            text = native.headline.orEmpty()
+            setTextColor(Theming.attr(this@MainActivity, R.attr.appText, Color.WHITE))
+            textSize = 14f
+            maxLines = 1
+        }
+        val body = TextView(this).apply {
+            text = native.body.orEmpty()
+            setTextColor(Theming.attr(this@MainActivity, R.attr.appTextMuted, Color.LTGRAY))
+            textSize = 12f
+            maxLines = 2
+        }
+        column.addView(headline)
+        column.addView(body)
+        view.addView(column, LinearLayout.LayoutParams(-1, -2))
+        view.headlineView = headline
+        view.bodyView = body
+        return view
+    }
+
+    private fun openAd(ad: com.mitarsom.vpn.data.AdItem) {
+        runCatching { lifecycleScope.launch(Dispatchers.IO) { ApiClient.reportAdClick(ad.id, ad.placement) } }
+        val url = ad.click_url?.takeIf { it.isNotBlank() } ?: Prefs.channelUrl
+        if (url.isNotBlank()) {
+            if (!Links.open(this, url)) toast(R.string.adlock_no_app)
         }
     }
 
-    private fun loadHeadAd() {
-        lifecycleScope.launch {
-            val ad = withContext(Dispatchers.IO) { ApiClient.fetchAd("top") }.getOrNull() ?: return@launch
-            currentHeadAd = ad
-            b.adTopContainer.visibility = View.VISIBLE
-            renderAd(ad, b.adTopTitle, b.adTopBody, b.adTopImage, b.admobTopFrame)
-        }
-    }
+    // ---------- connection ----------
 
-    private fun renderAd(ad: AdItem, title: android.widget.TextView, body: android.widget.TextView,
-                         image: android.widget.ImageView, frame: android.widget.FrameLayout) {
-        if (ad.type == "google") {
-            title.visibility = View.GONE
-            body.visibility = View.GONE
-            image.visibility = View.GONE
-            frame.visibility = View.VISIBLE
-            try {
-                val adView = AdView(this)
-                adView.setAdSize(AdSize.BANNER)
-                adView.adUnitId = ad.admob_unit_id ?: "ca-app-pub-3940256099942544/6300978111"
-                frame.removeAllViews()
-                frame.addView(adView)
-                adView.loadAd(AdRequest.Builder().build())
-            } catch (_: Exception) { }
-        } else {
-            frame.visibility = View.GONE
-            title.visibility = View.VISIBLE
-            title.text = ad.title ?: getString(R.string.sponsored)
-            if (!ad.body.isNullOrBlank()) {
-                body.visibility = View.VISIBLE
-                body.text = ad.body
-            } else body.visibility = View.GONE
-            if (!ad.image_url.isNullOrBlank()) {
-                image.visibility = View.VISIBLE
-                image.load(ad.image_url)
-            } else image.visibility = View.GONE
-        }
-    }
-
-    private fun updateSelectedServerUi() {
-        val name = Prefs.selectedServerName
-        b.tvSelectedServer.text = if (name.isBlank()) getString(R.string.no_server) else name
-    }
-
-    private fun measurePing() {
-        val config = Prefs.selectedServerConfig
-        if (config.isBlank()) {
-            Toast.makeText(this, R.string.choose_server, Toast.LENGTH_SHORT).show()
-            return
-        }
-        b.tvPing.text = "Ping: ..."
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val json = V2rayConfigBuilder.build(config)
-                    Libv2ray.measureOutboundDelay(json, "https://www.google.com/generate_204")
-                }
-            }
-            result.onSuccess { delay ->
-                b.tvPing.text = if (delay > 0) "Ping: ${delay} ms" else "Ping: timeout"
-            }.onFailure {
-                b.tvPing.text = "Ping: error"
-            }
-        }
-    }
-
-    private fun connectFlow() {
-        if (Prefs.selectedServerConfig.isBlank()) {
-            Toast.makeText(this, R.string.choose_server, Toast.LENGTH_SHORT).show()
-            serverPicker.launch(Intent(this, ServersActivity::class.java))
-            return
-        }
-        playTap(b.btnConnect)
-        lifecycleScope.launch {
-            val p = withContext(Dispatchers.IO) { ApiClient.fetchProfile() }.getOrNull()
-            if (p != null) {
-                if (p.is_blocked == 1) {
-                    Toast.makeText(this@MainActivity, R.string.blocked, Toast.LENGTH_LONG).show()
-                    return@launch
-                }
-                if (p.remaining_bytes <= 0 && p.quota_bytes > 0) {
-                    Toast.makeText(this@MainActivity, R.string.quota_exceeded, Toast.LENGTH_LONG).show()
-                    return@launch
-                }
-            }
-            setConnectingUi()
-            showChannelAd(AdLockActivity.MODE_CONNECT) { prepareAndConnect() }
-        }
-    }
-
-    private fun disconnectFlow() {
-        playTap(b.btnConnect)
-        showChannelAd(AdLockActivity.MODE_DISCONNECT) { disconnectVpn() }
-    }
-
-    /**
-     * Full screen channel ad: it only closes once the user has opened the channel and come back,
-     * so the connection / disconnection continues right after that visit.
-     */
-    private fun showChannelAd(mode: String, onDone: () -> Unit) {
-        lifecycleScope.launch {
-            val placement = if (mode == AdLockActivity.MODE_DISCONNECT) "disconnect_full" else "connect_full"
-            val ad = withContext(Dispatchers.IO) { ApiClient.fetchAd(placement) }.getOrNull()
-                ?: withContext(Dispatchers.IO) { ApiClient.fetchAd("connect") }.getOrNull()
-            val url = ad?.click_url?.takeIf { it.isNotBlank() } ?: Prefs.channelUrl
-            if (ad == null && url.isNullOrBlank()) {
-                onDone()
-                return@launch
-            }
-            pendingAction = if (mode == AdLockActivity.MODE_DISCONNECT) ACTION_NONE else ACTION_CONNECT
-            adGateLauncher.launch(Intent(this@MainActivity, AdLockActivity::class.java).apply {
-                putExtra(AdLockActivity.EXTRA_MODE, mode)
-                putExtra(AdLockActivity.EXTRA_TITLE, ad?.title ?: "")
-                putExtra(AdLockActivity.EXTRA_BODY, ad?.body ?: getString(R.string.adlock_hint))
-                putExtra(AdLockActivity.EXTRA_IMAGE, ad?.image_url ?: "")
-                putExtra(AdLockActivity.EXTRA_URL, url ?: "")
-                putExtra(AdLockActivity.EXTRA_AD_ID, ad?.id ?: 0)
-                putExtra(AdLockActivity.EXTRA_PLACEMENT, ad?.placement ?: placement)
-            })
-        }
-    }
-
-    private fun prepareAndConnect() {
-        val intent = VpnService.prepare(this)
-        if (intent != null) {
-            pendingAction = ACTION_CONNECT
-            vpnPrepareLauncher.launch(intent)
-        } else startVpnService()
-    }
-
-    private fun startVpnService() {
-        lastUp = 0L; lastDown = 0L; lastStatsAt = 0L
-        b.tvDownloadSpeed.text = "0 B/s"
-        b.tvUploadSpeed.text = "0 B/s"
-        b.tvDownloadTotal.text = "${getString(R.string.total)}: 0 B"
-        b.tvUploadTotal.text = "${getString(R.string.total)}: 0 B"
-        val i = Intent(this, NovaVpnService::class.java).apply {
-            action = NovaVpnService.ACTION_CONNECT
-            putExtra(NovaVpnService.EXTRA_CONFIG, Prefs.selectedServerConfig)
-        }
-        ContextCompat.startForegroundService(this, i)
-        setConnectingUi()
-    }
-
-    private fun disconnectVpn() {
-        val i = Intent(this, NovaVpnService::class.java).apply { action = NovaVpnService.ACTION_DISCONNECT }
-        startService(i)
-        setConnectedUi(false)
-        lifecycleScope.launch(Dispatchers.IO) {
-            val total = (lastUp + lastDown)
-            if (total > 0) ApiClient.reportUsage(total, 0)
-        }
-        refreshFromServer()
-    }
-
-    private fun updateSpeed(up: Long, down: Long) {
-        val now = System.currentTimeMillis()
-        if (lastStatsAt > 0L) {
-            val dt = ((now - lastStatsAt).coerceAtLeast(1)).toDouble() / 1000.0
-            val upSpeed = ((up - lastUp).coerceAtLeast(0)).toDouble() / dt
-            val downSpeed = ((down - lastDown).coerceAtLeast(0)).toDouble() / dt
-            b.tvUploadSpeed.text = formatBytes(upSpeed.toLong()) + "/s"
-            b.tvDownloadSpeed.text = formatBytes(downSpeed.toLong()) + "/s"
-        }
-        lastUp = up; lastDown = down; lastStatsAt = now
-        b.tvUploadTotal.text = "${getString(R.string.total)}: ${formatBytes(up)}"
-        b.tvDownloadTotal.text = "${getString(R.string.total)}: ${formatBytes(down)}"
-    }
-
-    private fun setConnectingUi() {
-        b.tvStatus.text = getString(R.string.connecting)
-        b.tvStatusHint.text = getString(R.string.connecting)
-        b.tvConnectLabel.text = getString(R.string.connecting)
-        b.btnConnect.setBackgroundResource(R.drawable.bg_connect_off)
-        startBreath()
-    }
-
-    private fun setConnectedUi(connected: Boolean) {
-        val changed = isConnected != connected
-        isConnected = connected
-        stopBreath()
+    private fun onConnectTapped() {
+        b.root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         if (connected) {
-            b.tvStatus.text = getString(R.string.connected)
-            b.tvStatusHint.text = getString(R.string.status_secure)
-            b.tvConnectLabel.text = getString(R.string.disconnect)
-            b.tvConnectLabel.setTextColor(ContextCompat.getColor(this, R.color.danger))
-            b.btnConnect.setBackgroundResource(R.drawable.bg_connect_on)
-            if (changed) playConnectEffect()
-            startPulse()
-            startDashRotation()
+            gateAndRun("disconnect_full", lastDisconnectGateClose) { lastDisconnectGateClose = System.currentTimeMillis(); disconnect() }
         } else {
-            b.tvStatus.text = getString(R.string.disconnected)
-            b.tvStatusHint.text = getString(R.string.status_not_secure)
-            b.tvConnectLabel.text = getString(R.string.connect)
-            b.tvConnectLabel.setTextColor(ContextCompat.getColor(this, R.color.accent))
-            b.btnConnect.setBackgroundResource(R.drawable.bg_connect_off)
-            if (changed) playDisconnectEffect()
-            stopPulse()
-            stopDashRotation()
-            b.tvDownloadSpeed.text = "0 B/s"
-            b.tvUploadSpeed.text = "0 B/s"
+            val link = Prefs.selectedServerConfig
+            if (link.isBlank()) {
+                Toast.makeText(this, R.string.no_server, Toast.LENGTH_SHORT).show()
+                serverPicker.launch(Intent(this, ServersActivity::class.java))
+                return
+            }
+            val pending = pendingProfile
+            if (pending != null && pending.is_blocked == 1) {
+                Toast.makeText(this, R.string.blocked, Toast.LENGTH_LONG).show()
+                return
+            }
+            if (pending != null && pending.quota_bytes > 0 && pending.used_bytes >= pending.quota_bytes) {
+                Toast.makeText(this, R.string.quota_exceeded, Toast.LENGTH_LONG).show()
+                return
+            }
+            gateAndRun("connect_full", lastConnectGateClose) { lastConnectGateClose = System.currentTimeMillis(); ensureVpnPermission() }
         }
     }
 
-    // region effects
-
-    private fun animateEntrance() {
-        val blocks = listOf(b.headerBlock, b.cardConnect, b.cardStats, b.cardServer, b.cardUsage, b.adBannerContainer)
-        blocks.forEachIndexed { i, view ->
-            view.alpha = 0f
-            view.translationY = 60f
-            view.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setStartDelay(80L * i)
-                .setDuration(420)
-                .setInterpolator(DecelerateInterpolator(1.6f))
-                .start()
+    /** The channel ad may open once; a second tap right after it closes starts the real action. */
+    private fun gateAndRun(placement: String, sinceClose: Long, action: Runnable) {
+        val gateOpen = System.currentTimeMillis() - lastAdGateOpen < 2500
+        if (sinceClose == 0L || gateOpen) {
+            lastAdGateOpen = System.currentTimeMillis()
+            adGate.launch(Intent(this, AdLockActivity::class.java).putExtra(AdLockActivity.EXTRA_PLACEMENT, placement))
+        } else {
+            action.run()
         }
-        b.flashOverlay.alpha = 0f
     }
 
-    private fun animateProgress(target: Int) {
-        ValueAnimator.ofInt(b.progressUsage.progress, target).apply {
-            duration = 700
+    private fun ensureVpnPermission() {
+        val prepare = runCatching { VpnService.prepare(this) }.getOrNull()
+        if (prepare == null) startVpn() else connectPermission.launch(prepare)
+    }
+
+    private fun startVpn() {
+        val link = Prefs.selectedServerConfig
+        if (link.isBlank()) {
+            Toast.makeText(this, R.string.no_server, Toast.LENGTH_SHORT).show()
+            return
+        }
+        setStatusText(R.string.connecting, R.string.tap_to_connect)
+        startService(Intent(this, NovaVpnService::class.java).apply {
+            action = NovaVpnService.ACTION_CONNECT
+            putExtra(NovaVpnService.EXTRA_CONFIG, link)
+        })
+    }
+
+    private fun disconnect() {
+        startService(Intent(this, NovaVpnService::class.java).apply { action = NovaVpnService.ACTION_DISCONNECT })
+        setConnected(false)
+    }
+
+    private fun setConnected(on: Boolean) {
+        if (connected == on) { renderState(); return }
+        connected = on
+        renderState()
+        if (on) {
+            errorShownFor = ""
+            playConnectEffect()
+            pingSelectedServer()
+        } else {
+            playDisconnectEffect()
+        }
+    }
+
+    @SuppressLint("SetTextI18n")
+    private fun renderState() {
+        b.tvStatus.text = getString(if (connected) R.string.connected else R.string.disconnected)
+        b.tvStatus.setTextColor(Theming.attr(this, if (connected) R.attr.appSuccess else R.attr.appText, Color.WHITE))
+        b.tvStatusHint.text = getString(if (connected) R.string.status_secure else R.string.status_not_secure)
+        b.tvConnectLabel.text = getString(if (connected) R.string.disconnect else R.string.connect)
+        b.btnConnect.setBackgroundResource(if (connected) R.drawable.bg_connect_on else R.drawable.bg_connect_off)
+        b.ringDash.alpha = if (connected) 0.95f else 0f
+        b.ivPower.setImageResource(if (connected) R.drawable.ic_shield else R.drawable.ic_globe)
+        breath?.cancel()
+        pulse?.cancel()
+        dashRotation?.cancel()
+        if (connected) {
+            breath = breathe(b.btnConnect, "scaleX")
+            breathe(b.btnConnect, "scaleY")
+            pulse = ObjectAnimator.ofFloat(b.ringOuter, "alpha", 0.3f, 0.85f).apply {
+                duration = 1400
+                repeatMode = ValueAnimator.REVERSE
+                repeatCount = ValueAnimator.INFINITE
+                start()
+            }
+            dashRotation = ObjectAnimator.ofFloat(b.ringDash, "rotation", 0f, 360f).apply {
+                duration = 18000
+                interpolator = LinearInterpolator()
+                repeatCount = ValueAnimator.INFINITE
+                start()
+            }
+        } else {
+            b.ringOuter.alpha = 0.35f
+            b.btnConnect.scaleX = 1f
+            b.btnConnect.scaleY = 1f
+        }
+    }
+
+    private fun breathe(target: View, property: String): ObjectAnimator =
+        ObjectAnimator.ofFloat(target, property, 1f, 1.035f).apply {
+            duration = 1800
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
             interpolator = AccelerateDecelerateInterpolator()
-            addUpdateListener { b.progressUsage.progress = it.animatedValue as Int }
             start()
         }
+
+    private fun setStatusText(statusRes: Int, hintRes: Int) {
+        b.tvStatus.setText(statusRes)
+        b.tvStatusHint.setText(hintRes)
     }
 
-    private fun playTap(v: View) {
-        v.animate().scaleX(0.93f).scaleY(0.93f).setDuration(90).withEndAction {
-            v.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(AnticipateInterpolator()).start()
-        }.start()
-    }
-
-    /** Expanding rings, glow flash and a shield kick when the tunnel comes up. */
     private fun playConnectEffect() {
-        b.ivPower.animate().scaleX(0.4f).scaleY(0.4f).rotation(-140f).setDuration(180).withEndAction {
-            b.ivPower.animate().scaleX(1f).scaleY(1f).rotation(0f).setDuration(320)
-                .setInterpolator(AnticipateInterpolator()).start()
-        }.start()
+        flash(0.85f)
         shock(b.shockA, 0L)
-        shock(b.shockB, 180L)
-        flash(R.color.accent, 0.35f)
-        b.ringOuter.animate().alpha(0.6f).setDuration(260).start()
-        b.root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        shock(b.shockB, 220L)
+        b.root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
 
-    /** Red flash, ring collapse and a shake of the status text when the tunnel goes down. */
     private fun playDisconnectEffect() {
-        flash(R.color.danger, 0.45f)
-        b.ringOuter.animate().alpha(0.15f).setDuration(220).start()
-        b.btnConnect.animate().scaleX(0.86f).scaleY(0.86f).setDuration(120).withEndAction {
-            b.btnConnect.animate().scaleX(1f).scaleY(1f).setDuration(420)
-                .setInterpolator(CycleInterpolator(1.5f)).start()
-        }.start()
-        b.tvStatus.animate().translationX(0f).setDuration(360)
-            .setInterpolator(CycleInterpolator(4f)).start()
+        flash(0.45f)
         b.root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
     }
 
     private fun shock(view: View, delay: Long) {
-        view.scaleX = 1f
-        view.scaleY = 1f
-        view.alpha = 0.9f
-        view.animate().alpha(0f).scaleX(1.7f).scaleY(1.7f).setStartDelay(delay).setDuration(620)
-            .setInterpolator(AccelerateInterpolator()).withEndAction {
-                view.alpha = 0f
-                view.scaleX = 1f
-                view.scaleY = 1f
-            }.start()
+        view.alpha = 1f
+        view.scaleX = 0.6f
+        view.scaleY = 0.6f
+        view.postDelayed({
+            view.animate().scaleX(1.9f).scaleY(1.9f).alpha(0f).setDuration(950)
+                .setInterpolator(AccelerateDecelerateInterpolator()).start()
+        }, delay)
     }
 
-    private fun flash(colorRes: Int, peakAlpha: Float) {
+    private fun flash(maxAlpha: Float) {
         b.flashOverlay.animate().cancel()
-        b.flashOverlay.backgroundTintList =
-            android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, colorRes))
-        b.flashOverlay.alpha = peakAlpha
-        b.flashOverlay.animate().alpha(0f).setDuration(520)
-            .setInterpolator(AccelerateInterpolator()).start()
+        b.flashOverlay.alpha = 0f
+        b.flashOverlay.animate().alpha(maxAlpha).setDuration(140).withEndAction {
+            b.flashOverlay.animate().alpha(0f).setDuration(520).start()
+        }.start()
     }
 
-    private fun startBreath() {
-        stopBreath()
-        breathAnim = ObjectAnimator.ofPropertyValuesHolder(
-            b.btnConnect,
-            PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.06f, 1f),
-            PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.06f, 1f)
-        ).apply {
-            duration = 1100
-            repeatCount = ObjectAnimator.INFINITE
-            interpolator = AccelerateDecelerateInterpolator()
-            start()
-        }
+    private fun onStats(up: Long, down: Long) {
+        if (down > lastDownTotal) downSpeed = down - lastDownTotal
+        if (up > lastUpTotal) upSpeed = up - lastUpTotal
+        lastDownTotal = down
+        lastUpTotal = up
+        renderSpeeds()
     }
 
-    private fun stopBreath() {
-        breathAnim?.cancel()
-        breathAnim = null
-        b.btnConnect.scaleX = 1f
-        b.btnConnect.scaleY = 1f
-    }
-
-    private fun startPulse() {
-        stopPulse()
-        pulseAnim = ObjectAnimator.ofPropertyValuesHolder(
-            b.ringOuter,
-            PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.22f, 1f),
-            PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.22f, 1f),
-            PropertyValuesHolder.ofFloat(View.ALPHA, 0.5f, 0.12f, 0.5f)
-        ).apply {
-            duration = 1800
-            repeatCount = ObjectAnimator.INFINITE
-            interpolator = AccelerateDecelerateInterpolator()
-            start()
-        }
-    }
-
-    private fun stopPulse() {
-        pulseAnim?.cancel()
-        pulseAnim = null
-        b.ringOuter.scaleX = 1f
-        b.ringOuter.scaleY = 1f
-        b.ringOuter.alpha = 0.35f
-    }
-
-    private fun startDashRotation() {
-        stopDashRotation()
-        b.ringDash.alpha = 0.85f
-        dashAnim = ObjectAnimator.ofFloat(b.ringDash, View.ROTATION, 0f, 360f).apply {
-            duration = 9000
-            repeatCount = ObjectAnimator.INFINITE
-            interpolator = android.view.animation.LinearInterpolator()
-            start()
-        }
-    }
-
-    private fun stopDashRotation() {
-        dashAnim?.cancel()
-        dashAnim = null
-        b.ringDash.alpha = 0f
-        b.ringDash.rotation = 0f
-    }
-
-    // endregion
-
-    private fun showErrorDialog(details: String) {
-        if (isFinishing) return
-        val builder = AlertDialog.Builder(this)
-            .setTitle(R.string.error_details_title)
-            .setMessage(details.ifBlank { getString(R.string.error_api) })
-            .setPositiveButton(R.string.copy) { d, _ ->
-                runCatching {
-                    val cm = getSystemService(ClipboardManager::class.java)
-                    cm.setPrimaryClip(ClipData.newPlainText("vpn_error", details))
+    private fun renderSpeeds() {
+        b.tvDownloadSpeed.text = "↓ " + fmtBytes(downSpeed) + "/s"
+        b.tvUploadSpeed.text = "↑ " + fmtBytes(upSpeed) + "/s"
+        b.tvTrafficTotal.text = "${getString(R.string.total)}: ↓ ${fmtBytes(lastDownTotal)}  ·  ↑ ${fmtBytes(lastUpTotal)}"
+        if (connected && !tickRunning) {
+            tickRunning = true
+            lastUpTime = System.currentTimeMillis()
+            lastDownTotalAtTick = lastDownTotal
+            lastUpTotalAtTick = lastUpTotal
+            lifecycleScope.launch {
+                while (connected && tickRunning) {
+                    delayKeepAlive()
+                    val now = System.currentTimeMillis()
+                    if (lastDownTotal == lastDownTotalAtTick && lastUpTotal == lastUpTotalAtTick && now - lastUpTime > 2500) {
+                        downSpeed = 0L
+                        upSpeed = 0L
+                        renderSpeeds()
+                    } else {
+                        lastDownTotalAtTick = lastDownTotal
+                        lastUpTotalAtTick = lastUpTotal
+                        lastUpTime = now
+                    }
                 }
-                d.dismiss()
+                tickRunning = false
+            }
+        }
+    }
+
+    private suspend fun delayKeepAlive() {
+        kotlinx.coroutines.delay(1200)
+    }
+
+    // ---------- misc ----------
+
+    private fun askNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val granted = ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!granted) runCatching { notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+    }
+
+    private fun refreshServerLabel() {
+        val name = Prefs.selectedServerName
+        b.tvSelectedServer.text = if (name.isBlank()) getString(R.string.no_server) else name
+    }
+
+    private fun syncProfile() {
+        lifecycleScope.launch {
+            runCatching { withContext(Dispatchers.IO) { ApiClient.fetchProfile() } }
+                .onSuccess { r -> r.onSuccess { pendingProfile = it } }
+        }
+    }
+
+    private fun checkNotice() {
+        lifecycleScope.launch {
+            val notice = withContext(Dispatchers.IO) { runCatching { ApiClient.fetchNotice().getOrNull() }.getOrNull() } ?: return@launch
+            if (notice.id <= Prefs.seenBroadcastId) return@launch
+            Prefs.seenBroadcastId = notice.id
+            withContext(Dispatchers.IO) { ApiClient.ackNotice() }
+            Notices.show(this@MainActivity, notice)
+        }
+    }
+
+    private fun pingSelectedServer() {
+        val cfg = Prefs.selectedServerConfig
+        if (cfg.isBlank()) return
+        lifecycleScope.launch {
+            val ms = withContext(Dispatchers.IO) { com.mitarsom.vpn.data.Ping.measure(cfg) }
+            b.tvPing.text = if (ms > 0) "Ping ${ms}ms" else "Ping --"
+        }
+    }
+
+    private fun showError(details: String) {
+        setStatusText(R.string.disconnected, R.string.tap_to_connect)
+        val short = details.take(220)
+        val builder = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.error_details_title)
+            .setMessage(short)
+            .setPositiveButton(R.string.copy) { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("vpn-error", details))
             }
             .setNegativeButton(R.string.close_ok, null)
         if (details.contains("prohibited")) {
-            builder.setNeutralButton(R.string.select_server) { _, _ ->
-                serverPicker.launch(Intent(this, ServersActivity::class.java))
-            }
+            builder.setNeutralButton(R.string.select_server) { _, _ -> serverPicker.launch(Intent(this, ServersActivity::class.java)) }
         }
         builder.show()
     }
 
-    override fun onDestroy() {
-        try { unregisterReceiver(statusReceiver) } catch (_: Exception) {}
-        stopPulse()
-        stopBreath()
-        stopDashRotation()
-        super.onDestroy()
-    }
-
-    private fun showApiDialog() {
-        val input = android.widget.EditText(this)
-        input.setText(Prefs.apiBaseUrl.ifBlank { com.mitarsom.vpn.BuildConfig.API_BASE_URL })
-        input.hint = "https://your-api-domain.com"
-        AlertDialog.Builder(this)
-            .setTitle("API Base URL")
-            .setMessage("آدرس API بات (برای تست) / Enter bot API base URL")
-            .setView(input)
-            .setPositiveButton("OK") { _, _ ->
-                Prefs.apiBaseUrl = input.text.toString().trim()
-                Toast.makeText(this, "Saved. Refreshing...", Toast.LENGTH_SHORT).show()
-                refreshFromServer()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun formatBytes(bytes: Long): String {
-        var v = bytes.toDouble()
+    private fun fmtBytes(bytes: Long): String {
+        if (bytes <= 0) return "0 B"
         val units = arrayOf("B", "KB", "MB", "GB", "TB")
+        var value = bytes.toDouble()
         var i = 0
-        while (v >= 1024 && i < units.lastIndex) { v /= 1024; i++ }
-        return String.format(Locale.US, "%.2f %s", v, units[i])
+        while (value >= 1024 && i < units.size - 1) {
+            value /= 1024; i++
+        }
+        return String.format("%.2f %s", value, units[i])
     }
 
-    companion object {
-        private const val ACTION_NONE = "none"
-        private const val ACTION_CONNECT = "connect"
-        private const val ACTION_RECONNECT = "reconnect"
+    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun toast(res: Int) {
+        Toast.makeText(this, res, Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onDestroy() {
+        tickRunning = false
+        breath?.cancel(); pulse?.cancel(); dashRotation?.cancel()
+        runCatching { unregisterReceiver(statusReceiver) }
+        super.onDestroy()
     }
 }

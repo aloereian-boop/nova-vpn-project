@@ -21,7 +21,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="18dp"
         android:text="@string/app_name"
-        android:textColor="@color/text"
+        android:textColor="?attr/appText"
         android:textSize="30sp"
         android:textStyle="bold" />
 
@@ -30,7 +30,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:text="@string/about"
-        android:textColor="@color/text_muted"
+        android:textColor="?attr/appTextMuted"
         android:textSize="14sp" />
 
 </LinearLayout>

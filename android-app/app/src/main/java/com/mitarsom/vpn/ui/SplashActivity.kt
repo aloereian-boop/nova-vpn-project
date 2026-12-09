@@ -9,6 +9,7 @@ import com.mitarsom.vpn.R
 
 class SplashActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.mitarsom.vpn.data.Theming.apply(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_splash)
         Handler(Looper.getMainLooper()).postDelayed({

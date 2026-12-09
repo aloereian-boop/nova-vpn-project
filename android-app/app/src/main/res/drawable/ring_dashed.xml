@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <stroke
-        android:width="2dp"
-        android:color="#73CBE9FF"
-        android:dashGap="9dp"
-        android:dashWidth="15dp" />
+    <stroke android:width="2dp" android:color="?attr/appRingDash" android:dashWidth="15dp" android:dashGap="9dp" />
     <solid android:color="#00000000" />
 </shape>

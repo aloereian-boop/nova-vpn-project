@@ -8,7 +8,7 @@
         <item name="android:fontFamily">sans-serif</item>
         <item name="fontFamily">sans-serif</item>
     </style>
-    <style name="Theme.AdLock" parent="Theme.NovaVPN">
+    <style name="Theme.AdLock" parent="Theme.NovaVPN.Default">
         <item name="android:windowBackground">@drawable/bg_ad_lock</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:windowAnimationStyle">@style/Animation.AdLock</item>

@@ -49,4 +49,33 @@ object Prefs {
     var channelUrl: String
         get() = sp.getString("channel_url", "") ?: ""
         set(v) = sp.edit().putString("channel_url", v).apply()
+
+    var theme: String
+        get() = sp.getString("theme", "") ?: ""
+        set(v) = sp.edit().putString("theme", v).apply()
+
+    var navTop: String
+        get() = sp.getString("nav_top", "") ?: ""
+        set(v) = sp.edit().putString("nav_top", v).apply()
+
+    var navBottom: String
+        get() = sp.getString("nav_bottom", "") ?: ""
+        set(v) = sp.edit().putString("nav_bottom", v).apply()
+
+    var verifyJoin: Boolean
+        get() = sp.getBoolean("verify_join", true)
+        set(v) = sp.edit().putBoolean("verify_join", v).apply()
+
+    var botUsername: String
+        get() = sp.getString("bot_username", "") ?: ""
+        set(v) = sp.edit().putString("bot_username", v).apply()
+
+    var support: String
+        get() = sp.getString("support", "") ?: ""
+        set(v) = sp.edit().putString("support", v).apply()
+
+    /** Highest broadcast id the device already showed as a notification. */
+    var seenBroadcastId: Int
+        get() = sp.getInt("broadcast_id", 0)
+        set(v) = sp.edit().putInt("broadcast_id", v).apply()
 }

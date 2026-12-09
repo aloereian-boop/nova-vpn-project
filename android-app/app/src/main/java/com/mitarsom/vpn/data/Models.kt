@@ -31,3 +31,19 @@ data class AdItem(
     val admob_unit_id: String?
 )
 
+data class JoinStatus(
+    val verify: Boolean,
+    val bound: Boolean,
+    val joined: Boolean,
+    val reason: String = ""
+)
+
+data class Notice(
+    val id: Int,
+    val text: String,
+    val url: String
+)
+
+/** One bot-defined navigation button: label plus a target (telegram handle, url, or app:* action). */
+data class NavItem(val label: String, val target: String)
+
