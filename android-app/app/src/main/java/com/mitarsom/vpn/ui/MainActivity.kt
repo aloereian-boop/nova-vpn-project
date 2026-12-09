@@ -422,7 +422,8 @@ class MainActivity : AppCompatActivity() {
     // region effects
 
     private fun animateEntrance() {
-        val blocks = listOf(b.headerBlock, b.cardConnect, b.cardStats, b.cardServer, b.cardUsage, b.adBannerContainer)        blocks.forEachIndexed { i, view ->
+        val blocks = listOf(b.headerBlock, b.cardConnect, b.cardStats, b.cardServer, b.cardUsage, b.adBannerContainer)
+        blocks.forEachIndexed { i, view ->
             view.alpha = 0f
             view.translationY = 60f
             view.animate()
