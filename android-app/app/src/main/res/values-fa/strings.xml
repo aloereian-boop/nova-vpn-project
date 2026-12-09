@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">نوا وی‌پی‌ان</string>
+    <string name="connect">اتصال</string>
+    <string name="disconnect">قطع اتصال</string>
+    <string name="connecting">در حال اتصال...</string>
+    <string name="connected">متصل شد</string>
+    <string name="disconnected">قطع شد</string>
+    <string name="select_server">انتخاب سرور</string>
+    <string name="servers">سرورها</string>
+    <string name="no_server">سروری انتخاب نشده</string>
+    <string name="your_traffic">مصرف شما</string>
+    <string name="used">مصرف شده</string>
+    <string name="remaining">باقیمانده</string>
+    <string name="quota">حجم کل</string>
+    <string name="settings">تنظیمات</string>
+    <string name="language">زبان</string>
+    <string name="support">پشتیبانی</string>
+    <string name="about">اتصال امن و پرسرعت</string>
+    <string name="status_ready">آماده اتصال</string>
+    <string name="status_secure">اتصال شما امن است</string>
+    <string name="status_not_secure">برای محافظت از ترافیک، اتصال را بزنید</string>
+    <string name="choose_server">یک سرور انتخاب کنید</string>
+    <string name="close">بستن</string>
+    <string name="loading">در حال بارگذاری...</string>
+    <string name="no_servers">سروری موجود نیست. از ربات تلگرام اضافه کنید.</string>
+    <string name="error_api">ارتباط با سرور برقرار نشد. API_BASE_URL را بررسی کنید.</string>
+    <string name="ad">تبلیغ</string>
+    <string name="sponsored">حامی</string>
+    <string name="fa">فارسی</string>
+    <string name="en">English</string>
+    <string name="blocked">حساب شما مسدود شده است</string>
+    <string name="quota_exceeded">حجم شما تمام شده است</string>
+    <string name="notif_channel">وضعیت VPN</string>
+    <string name="notif_connected">VPN متصل است</string>
+    <string name="notif_desc">ترافیک شما محافظت می‌شود</string>
+</resources>

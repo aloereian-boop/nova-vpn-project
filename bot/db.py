@@ -1,0 +1,304 @@
+import os
+import json
+import time
+import uuid
+import hmac
+import hashlib
+import secrets
+import sqlite3
+from datetime import datetime, timedelta
+from contextlib import contextmanager
+
+DB_PATH = os.environ.get("DB_PATH", "data/vpn.db")
+
+def now_iso():
+    return datetime.utcnow().isoformat() + "Z"
+
+def init_db():
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    with db() as con:
+        cur = con.cursor()
+        cur.executescript("""
+        PRAGMA journal_mode=WAL;
+        CREATE TABLE IF NOT EXISTS admins (
+            user_id INTEGER PRIMARY KEY,
+            role TEXT DEFAULT 'owner',
+            created_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            device_id TEXT UNIQUE,
+            tg_id INTEGER,
+            name TEXT,
+            lang TEXT DEFAULT 'fa',
+            quota_bytes INTEGER DEFAULT 0,
+            used_bytes INTEGER DEFAULT 0,
+            is_blocked INTEGER DEFAULT 0,
+            created_at TEXT,
+            last_seen TEXT
+        );
+        CREATE TABLE IF NOT EXISTS servers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            protocol TEXT NOT NULL,
+            config TEXT NOT NULL,
+            country TEXT DEFAULT '',
+            flag TEXT DEFAULT '',
+            is_active INTEGER DEFAULT 1,
+            sort_order INTEGER DEFAULT 0,
+            created_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT
+        );
+        CREATE TABLE IF NOT EXISTS ads (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            type TEXT NOT NULL, -- 'google' or 'manual'
+            placement TEXT NOT NULL, -- 'top' 'connect' 'notification'
+            enabled INTEGER DEFAULT 1,
+            title TEXT DEFAULT '',
+            body TEXT DEFAULT '',
+            image_url TEXT DEFAULT '',
+            click_url TEXT DEFAULT '',
+            admob_app_id TEXT DEFAULT '',
+            admob_unit_id TEXT DEFAULT '',
+            created_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS ad_stats (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ad_id INTEGER,
+            placement TEXT,
+            event TEXT, -- 'impression' 'click'
+            device_id TEXT,
+            created_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS usage_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            device_id TEXT,
+            bytes_up INTEGER DEFAULT 0,
+            bytes_down INTEGER DEFAULT 0,
+            created_at TEXT
+        );
+        """)
+        # defaults
+        defaults = {
+            "default_quota_gb": "5",
+            "app_name": "Nova VPN",
+            "support_username": "",
+            "force_join_channel": "",
+            "welcome_fa": "به Nova VPN خوش آمدید",
+            "welcome_en": "Welcome to Nova VPN",
+            "ad_enabled": "1",
+            "notif_ad_enabled": "1",
+            "connect_ad_enabled": "1",
+            "top_banner_enabled": "1",
+            "default_lang": "fa",
+            "maintenance": "0",
+        }
+        for k,v in defaults.items():
+            cur.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k,v))
+        con.commit()
+
+@contextmanager
+def db():
+    con = sqlite3.connect(DB_PATH)
+    con.row_factory = sqlite3.Row
+    try:
+        yield con
+    finally:
+        con.close()
+
+def get_setting(key, default=None):
+    with db() as con:
+        row = con.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else default
+
+def set_setting(key, value):
+    with db() as con:
+        con.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, str(value)))
+        con.commit()
+
+def all_settings():
+    with db() as con:
+        rows = con.execute("SELECT key,value FROM settings").fetchall()
+        return {r["key"]: r["value"] for r in rows}
+
+def is_admin(user_id: int) -> bool:
+    # owner is always admin via env
+    owner = os.environ.get("OWNER_ID", "").strip()
+    if owner and str(user_id) == owner:
+        return True
+    with db() as con:
+        row = con.execute("SELECT 1 FROM admins WHERE user_id=?", (user_id,)).fetchone()
+        return bool(row)
+
+def add_admin(user_id: int, role="admin"):
+    with db() as con:
+        con.execute("INSERT OR REPLACE INTO admins(user_id,role,created_at) VALUES(?,?,?)", (user_id, role, now_iso()))
+        con.commit()
+
+def remove_admin(user_id: int):
+    with db() as con:
+        con.execute("DELETE FROM admins WHERE user_id=?", (user_id,))
+        con.commit()
+
+def list_admins():
+    with db() as con:
+        return [dict(r) for r in con.execute("SELECT * FROM admins ORDER BY created_at DESC").fetchall()]
+
+# Users
+def upsert_user(device_id: str, lang="fa", name=""):
+    with db() as con:
+        row = con.execute("SELECT * FROM users WHERE device_id=?", (device_id,)).fetchone()
+        if row:
+            con.execute("UPDATE users SET last_seen=?, lang=? WHERE device_id=?", (now_iso(), lang or row["lang"], device_id))
+            con.commit()
+            return dict(con.execute("SELECT * FROM users WHERE device_id=?", (device_id,)).fetchone())
+        quota_gb = float(get_setting("default_quota_gb", "5") or 5)
+        quota_bytes = int(quota_gb * 1024 * 1024 * 1024)
+        con.execute("""INSERT INTO users(device_id,name,lang,quota_bytes,used_bytes,is_blocked,created_at,last_seen)
+                       VALUES(?,?,?,?,0,0,?,?)""", (device_id, name, lang, quota_bytes, now_iso(), now_iso()))
+        con.commit()
+        return dict(con.execute("SELECT * FROM users WHERE device_id=?", (device_id,)).fetchone())
+
+def get_user_by_device(device_id: str):
+    with db() as con:
+        row = con.execute("SELECT * FROM users WHERE device_id=?", (device_id,)).fetchone()
+        return dict(row) if row else None
+
+def list_users(limit=50, offset=0):
+    with db() as con:
+        rows = con.execute("SELECT * FROM users ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset)).fetchall()
+        return [dict(r) for r in rows]
+
+def count_users():
+    with db() as con:
+        return con.execute("SELECT COUNT(*) as c FROM users").fetchone()["c"]
+
+def set_user_quota(device_id: str, quota_gb: float):
+    with db() as con:
+        con.execute("UPDATE users SET quota_bytes=? WHERE device_id=?", (int(quota_gb*1024*1024*1024), device_id))
+        con.commit()
+
+def add_user_usage(device_id: str, up: int, down: int):
+    with db() as con:
+        con.execute("UPDATE users SET used_bytes = used_bytes + ?, last_seen=? WHERE device_id=?", (int(up)+int(down), now_iso(), device_id))
+        con.execute("INSERT INTO usage_logs(device_id,bytes_up,bytes_down,created_at) VALUES(?,?,?,?)", (device_id,int(up),int(down),now_iso()))
+        con.commit()
+
+def reset_user_usage(device_id: str):
+    with db() as con:
+        con.execute("UPDATE users SET used_bytes=0 WHERE device_id=?", (device_id,))
+        con.commit()
+
+def set_user_block(device_id: str, blocked: bool):
+    with db() as con:
+        con.execute("UPDATE users SET is_blocked=? WHERE device_id=?", (1 if blocked else 0, device_id))
+        con.commit()
+
+# Servers
+def add_server(name, protocol, config, country="", flag="", sort_order=0):
+    with db() as con:
+        cur = con.execute("""INSERT INTO servers(name,protocol,config,country,flag,is_active,sort_order,created_at)
+                             VALUES(?,?,?,?,?,1,?,?)""", (name,protocol,config,country,flag,sort_order,now_iso()))
+        con.commit()
+        return cur.lastrowid
+
+def update_server(server_id, **fields):
+    allowed = {"name","protocol","config","country","flag","is_active","sort_order"}
+    sets = []
+    vals = []
+    for k,v in fields.items():
+        if k in allowed:
+            sets.append(f"{k}=?")
+            vals.append(v)
+    if not sets: return
+    vals.append(server_id)
+    with db() as con:
+        con.execute(f"UPDATE servers SET {', '.join(sets)} WHERE id=?", vals)
+        con.commit()
+
+def delete_server(server_id):
+    with db() as con:
+        con.execute("DELETE FROM servers WHERE id=?", (server_id,))
+        con.commit()
+
+def get_server(server_id):
+    with db() as con:
+        row = con.execute("SELECT * FROM servers WHERE id=?", (server_id,)).fetchone()
+        return dict(row) if row else None
+
+def list_servers(active_only=False):
+    with db() as con:
+        q = "SELECT * FROM servers"
+        if active_only:
+            q += " WHERE is_active=1"
+        q += " ORDER BY sort_order ASC, id DESC"
+        return [dict(r) for r in con.execute(q).fetchall()]
+
+# Ads
+def upsert_ad(ad_type, placement, enabled, title="", body="", image_url="", click_url="", admob_app_id="", admob_unit_id="", ad_id=None):
+    with db() as con:
+        if ad_id:
+            con.execute("""UPDATE ads SET type=?,placement=?,enabled=?,title=?,body=?,image_url=?,click_url=?,admob_app_id=?,admob_unit_id=? WHERE id=?""",
+                        (ad_type,placement,int(enabled),title,body,image_url,click_url,admob_app_id,admob_unit_id,ad_id))
+            con.commit()
+            return ad_id
+        cur = con.execute("""INSERT INTO ads(type,placement,enabled,title,body,image_url,click_url,admob_app_id,admob_unit_id,created_at)
+                             VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                          (ad_type,placement,int(enabled),title,body,image_url,click_url,admob_app_id,admob_unit_id,now_iso()))
+        con.commit()
+        return cur.lastrowid
+
+def list_ads(placement=None):
+    with db() as con:
+        if placement:
+            rows = con.execute("SELECT * FROM ads WHERE placement=? ORDER BY id DESC", (placement,)).fetchall()
+        else:
+            rows = con.execute("SELECT * FROM ads ORDER BY id DESC").fetchall()
+        return [dict(r) for r in rows]
+
+def delete_ad(ad_id):
+    with db() as con:
+        con.execute("DELETE FROM ads WHERE id=?", (ad_id,))
+        con.commit()
+
+def get_active_ad(placement):
+    with db() as con:
+        row = con.execute("SELECT * FROM ads WHERE placement=? AND enabled=1 ORDER BY id DESC LIMIT 1", (placement,)).fetchone()
+        return dict(row) if row else None
+
+def record_ad_event(ad_id, placement, event, device_id=""):
+    with db() as con:
+        con.execute("INSERT INTO ad_stats(ad_id,placement,event,device_id,created_at) VALUES(?,?,?,?,?)",
+                    (ad_id, placement, event, device_id, now_iso()))
+        con.commit()
+
+def ad_stats_summary():
+    with db() as con:
+        rows = con.execute("""
+            SELECT placement,
+                   SUM(CASE WHEN event='impression' THEN 1 ELSE 0 END) as impressions,
+                   SUM(CASE WHEN event='click' THEN 1 ELSE 0 END) as clicks
+            FROM ad_stats GROUP BY placement
+        """).fetchall()
+        by_placement = {r["placement"]: {"impressions": r["impressions"] or 0, "clicks": r["clicks"] or 0} for r in rows}
+        total = con.execute("""
+            SELECT
+              SUM(CASE WHEN event='impression' THEN 1 ELSE 0 END) as impressions,
+              SUM(CASE WHEN event='click' THEN 1 ELSE 0 END) as clicks
+            FROM ad_stats
+        """).fetchone()
+        return {
+            "total_impressions": (total["impressions"] or 0),
+            "total_clicks": (total["clicks"] or 0),
+            "by_placement": by_placement
+        }
+
+def usage_summary():
+    with db() as con:
+        total = con.execute("SELECT COALESCE(SUM(bytes_up+bytes_down),0) as t FROM usage_logs").fetchone()["t"]
+        today = datetime.utcnow().strftime("%Y-%m-%d")
+        today_t = con.execute("SELECT COALESCE(SUM(bytes_up+bytes_down),0) as t FROM usage_logs WHERE created_at LIKE ?", (today+"%",)).fetchone()["t"]
+        return {"total_bytes": total, "today_bytes": today_t}

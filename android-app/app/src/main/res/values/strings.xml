@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">Nova VPN</string>
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="connecting">Connecting...</string>
+    <string name="connected">Connected</string>
+    <string name="disconnected">Disconnected</string>
+    <string name="select_server">Select server</string>
+    <string name="servers">Servers</string>
+    <string name="no_server">No server selected</string>
+    <string name="your_traffic">Your traffic</string>
+    <string name="used">Used</string>
+    <string name="remaining">Remaining</string>
+    <string name="quota">Quota</string>
+    <string name="settings">Settings</string>
+    <string name="language">Language</string>
+    <string name="support">Support</string>
+    <string name="about">Secure &amp; fast connection</string>
+    <string name="status_ready">Ready to connect</string>
+    <string name="status_secure">Your connection is secure</string>
+    <string name="status_not_secure">Tap connect to protect your traffic</string>
+    <string name="choose_server">Choose a server</string>
+    <string name="close">Close</string>
+    <string name="loading">Loading...</string>
+    <string name="no_servers">No servers available. Add from Telegram bot.</string>
+    <string name="error_api">Cannot reach server. Check API_BASE_URL.</string>
+    <string name="ad">Ad</string>
+    <string name="sponsored">Sponsored</string>
+    <string name="fa">فارسی</string>
+    <string name="en">English</string>
+    <string name="blocked">Your account is blocked</string>
+    <string name="quota_exceeded">Quota exceeded</string>
+    <string name="notif_channel">VPN Status</string>
+    <string name="notif_connected">VPN is connected</string>
+    <string name="notif_desc">Your traffic is protected</string>
+</resources>
