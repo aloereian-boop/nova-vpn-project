@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.novavpn.app"
+    namespace = "com.mitarsom.vpn"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.novavpn.app"
+        applicationId = "com.mitarsom.vpn"
         minSdk = 26
         targetSdk = 34
         versionCode = 1
@@ -68,5 +68,6 @@ dependencies {
 
     // Image loading for manual ads
     implementation("io.coil-kt:coil:2.7.0")}
+
 
 

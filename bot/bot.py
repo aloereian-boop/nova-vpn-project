@@ -2,6 +2,9 @@ import os
 import asyncio
 import logging
 from datetime import datetime
+from dotenv import load_dotenv
+
+load_dotenv()
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import CommandStart, Command
@@ -32,7 +35,23 @@ API_PORT = int(os.environ.get("API_PORT", "8080"))
 router = Router()
 
 def admin_only(uid: int) -> bool:
-    return uid == OWNER_ID or is_admin(uid)
+    # bootstrap: if no owner configured, first admin action claims ownership
+    owner = OWNER_ID
+    if owner == 0:
+        saved = get_setting("owner_id", "")
+        if saved:
+            owner = int(saved)
+    return uid == owner or is_admin(uid)
+
+def maybe_bootstrap_owner(uid: int) -> bool:
+    """If no owner set, make this user the owner. Returns True if bootstrapped."""
+    owner = OWNER_ID
+    saved = get_setting("owner_id", "")
+    if owner == 0 and not saved:
+        set_setting("owner_id", str(uid))
+        add_admin(uid, "owner")
+        return True
+    return False
 
 # --- Keyboards ---
 def main_menu():
@@ -89,10 +108,14 @@ def fmt_bytes(n):
 # --- Start / Menu ---
 @router.message(CommandStart())
 async def cmd_start(msg: Message):
+    boot = maybe_bootstrap_owner(msg.from_user.id)
     if not admin_only(msg.from_user.id):
-        await msg.answer("⛔️ دسترسی ندارید. / Access denied.")
+        await msg.answer("⛔️ دسترسی ندارید. / Access denied.\nYour ID: " + str(msg.from_user.id))
         return
-    await msg.answer("پنل مدیریت VPN\nVPN Admin Panel", reply_markup=main_menu())
+    text = "پنل مدیریت VPN\nVPN Admin Panel"
+    if boot:
+        text = "✅ شما به عنوان مالک ثبت شدید.\nYou are set as owner.\n\n" + text
+    await msg.answer(text, reply_markup=main_menu())
 
 @router.message(Command("menu"))
 async def cmd_menu(msg: Message):
@@ -507,7 +530,7 @@ def settings_menu():
     s = all_settings()
     kb = [
         [InlineKeyboardButton(text=f"حجم پیش‌فرض: {s.get('default_quota_gb','5')} GB", callback_data="set:default_quota_gb")],
-        [InlineKeyboardButton(text=f"نام اپ: {s.get('app_name','Nova VPN')}", callback_data="set:app_name")],
+        [InlineKeyboardButton(text=f"نام اپ: {s.get('app_name','MITARSOM VPN')}", callback_data="set:app_name")],
         [InlineKeyboardButton(text=f"پشتیبانی: {s.get('support_username','-') or '-'}", callback_data="set:support_username")],
         [InlineKeyboardButton(text=f"کانال اجباری: {s.get('force_join_channel','-') or '-'}", callback_data="set:force_join_channel")],
         [InlineKeyboardButton(text=f"نگهداری: {s.get('maintenance','0')}", callback_data="set:maintenance")],
@@ -563,6 +586,7 @@ async def on_startup(bot: Bot):
 async def main():
     if not BOT_TOKEN:
         raise SystemExit("BOT_TOKEN env is required")
+    # load .env if present
     init_db()
     # ensure owner in admins table optionally
     bot = Bot(token=BOT_TOKEN)
@@ -605,4 +629,9 @@ async def cmd_admins(msg: Message):
 
 if __name__ == "__main__":
     asyncio.run(main())
+
+
+
+
+
 

@@ -84,11 +84,11 @@ def init_db():
         # defaults
         defaults = {
             "default_quota_gb": "5",
-            "app_name": "Nova VPN",
+            "app_name": "MITARSOM VPN",
             "support_username": "",
             "force_join_channel": "",
-            "welcome_fa": "به Nova VPN خوش آمدید",
-            "welcome_en": "Welcome to Nova VPN",
+            "welcome_fa": "به MITARSOM VPN خوش آمدید",
+            "welcome_en": "Welcome to MITARSOM VPN",
             "ad_enabled": "1",
             "notif_ad_enabled": "1",
             "connect_ad_enabled": "1",
@@ -302,3 +302,4 @@ def usage_summary():
         today = datetime.utcnow().strftime("%Y-%m-%d")
         today_t = con.execute("SELECT COALESCE(SUM(bytes_up+bytes_down),0) as t FROM usage_logs WHERE created_at LIKE ?", (today+"%",)).fetchone()["t"]
         return {"total_bytes": total, "today_bytes": today_t}
+
