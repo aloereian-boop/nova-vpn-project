@@ -238,6 +238,14 @@ def get_user(user_id: int):
         row = con.execute("SELECT * FROM users WHERE id=?", (int(user_id),)).fetchone()
         return dict(row) if row else None
 
+def bound_tg_ids():
+    with db() as con:
+        rows = con.execute(
+            "SELECT DISTINCT tg_id FROM users WHERE tg_id IS NOT NULL AND is_blocked = 0"
+        ).fetchall()
+        return [r["tg_id"] for r in rows]
+
+
 def bound_devices_for_tg(tg_id: int):
     with db() as con:
         rows = con.execute("SELECT device_id FROM users WHERE tg_id=?", (int(tg_id),)).fetchall()

@@ -30,8 +30,9 @@
     <string name="en">English</string>
     <string name="blocked">Your account is blocked</string>
     <string name="quota_exceeded">Quota exceeded</string>
+    <string name="ping">Ping</string>
     <string name="notif_channel">VPN Status</string>
-    <string name="notif_connected">VPN is connected</string>
+    <string name="notif_connected">AYANDE VPN IS CONNECTED</string>
     <string name="notif_desc">Your traffic is protected</string>
     <string name="download">Download</string>
     <string name="upload">Upload</string>

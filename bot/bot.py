@@ -18,7 +18,7 @@ from aiohttp import web
 from db import (
     init_db, get_setting, set_setting, all_settings, is_admin, add_admin, remove_admin, list_admins,
     upsert_user, get_user_by_device, list_users, count_users,
-    bind_device_tg, bound_devices_for_tg, get_user, count_bound_users,
+    bind_device_tg, bound_devices_for_tg, bound_tg_ids, get_user, count_bound_users,
     set_user_quota, add_user_usage, reset_user_usage, set_user_block,
     add_server, update_server, delete_server, get_server, list_servers,
     upsert_ad, list_ads, delete_ad, get_active_ad, record_ad_event,
@@ -36,14 +36,15 @@ API_PORT = int(os.environ.get("API_PORT", "8080"))
 
 router = Router()
 
+def current_owner() -> int:
+    if OWNER_ID:
+        return OWNER_ID
+    saved = get_setting("owner_id", "")
+    return int(saved) if saved else 0
+
 def admin_only(uid: int) -> bool:
     # bootstrap: if no owner configured, first admin action claims ownership
-    owner = OWNER_ID
-    if owner == 0:
-        saved = get_setting("owner_id", "")
-        if saved:
-            owner = int(saved)
-    return uid == owner or is_admin(uid)
+    return uid == current_owner() or is_admin(uid)
 
 def maybe_bootstrap_owner(uid: int) -> bool:
     """If no owner set, make this user the owner. Returns True if bootstrapped."""
@@ -798,7 +799,7 @@ async def bc_text(msg: Message, state: FSMContext):
     await msg.answer("لینک دکمه (اختیاری) - اگر نمی‌خواهید '-' بفرستید:")
 
 @router.message(Broadcast.url)
-async def bc_url(msg: Message, state: FSMContext):
+async def bc_url(msg: Message, state: FSMContext, bot: Bot):
     if not admin_only(msg.from_user.id): return
     data = await state.get_data()
     url = (msg.text or "").strip()
@@ -812,7 +813,33 @@ async def bc_url(msg: Message, state: FSMContext):
     set_setting("broadcast_text", data.get("text", ""))
     set_setting("broadcast_url", url)
     await state.clear()
-    await msg.answer(f"✅ نوتیفیکیشن شماره {nid} برای همه کاربران ارسال می‌شود.\n\n{data.get('text','')}")
+    await msg.answer(
+        f"✅ نوتیفیکیشن شماره {nid} ثبت شد و در اپ به همه کاربران نشان داده می‌شود.\n\n"
+        f"{data.get('text','')}\n\n📤 در حال ارسال تلگرامی به کاربران متصل..."
+    )
+    asyncio.create_task(deliver_broadcast(bot, msg.from_user.id, data.get("text", ""), url))
+
+
+async def deliver_broadcast(bot: Bot, admin_id: int, text: str, url: str):
+    """Telegram is the only channel that reaches a closed app, so push the notice there too."""
+    kb = None
+    if url:
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔗 مشاهده", url=url)]])
+    sent = 0
+    failed = 0
+    for uid in bound_tg_ids():
+        try:
+            await bot.send_message(uid, text, reply_markup=kb)
+            sent += 1
+        except Exception:
+            failed += 1
+        await asyncio.sleep(0.05)
+    result = f"📣 ارسال تلگرامی: {sent} ارسال شد"
+    if failed:
+        result += f" · {failed} ناموفق (کاربر ربات را بلاک کرده)"
+    if sent == 0:
+        result += "\nهیچ کاربری به تلگرام متصل نیست؛ اطلاعیه فقط با باز کردن اپ دیده می‌شود."
+    await bot.send_message(admin_id, result)
 
 @router.callback_query(F.data == "lock:probe")
 async def cb_lock_probe(cb: CallbackQuery, bot: Bot):
@@ -875,8 +902,8 @@ async def cmd_id(msg: Message):
 
 @router.message(Command("addadmin"))
 async def cmd_addadmin(msg: Message):
-    if msg.from_user.id != OWNER_ID:
-        return
+    if msg.from_user.id != current_owner():
+        return await msg.answer("فقط مالک ربات می‌تواند ادمین اضافه کند.")
     parts = (msg.text or "").split()
     if len(parts) < 2:
         return await msg.answer("Usage: /addadmin <user_id>")
@@ -885,8 +912,8 @@ async def cmd_addadmin(msg: Message):
 
 @router.message(Command("deladmin"))
 async def cmd_deladmin(msg: Message):
-    if msg.from_user.id != OWNER_ID:
-        return
+    if msg.from_user.id != current_owner():
+        return await msg.answer("فقط مالک ربات می‌تواند ادمین حذف کند.")
     parts = (msg.text or "").split()
     if len(parts) < 2:
         return await msg.answer("Usage: /deladmin <user_id>")
@@ -897,7 +924,7 @@ async def cmd_deladmin(msg: Message):
 async def cmd_admins(msg: Message):
     if not admin_only(msg.from_user.id): return
     admins = list_admins()
-    text = f"Owner: {OWNER_ID}\nAdmins:\n" + "\n".join([str(a["user_id"]) for a in admins])
+    text = f"Owner: {current_owner()}\nAdmins:\n" + "\n".join([str(a["user_id"]) for a in admins])
     await msg.answer(text)
 
 if __name__ == "__main__":

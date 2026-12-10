@@ -13,5 +13,6 @@ class App : Application() {
         try {
             Seq.setContext(applicationContext)
         } catch (_: Throwable) {}
+        NoticeWorker.schedule(this)
     }
 }

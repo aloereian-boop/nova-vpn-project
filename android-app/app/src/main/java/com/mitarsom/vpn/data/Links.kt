@@ -19,40 +19,38 @@ object Links {
     /** Telegram destinations open inside Telegram; the browser is only used for non-Telegram URLs. */
     fun open(context: Context, url: String): Boolean {
         val target = telegramTarget(url)
-        if (target != null) {
-            val (deep, web) = if (target.second != null) {
-                "tg://join?invite=${target.second}" to "https://t.me/+${target.second}"
-            } else {
-                val start = target.third?.let { "&start=${Uri.encode(it)}" }.orEmpty()
-                "tg://resolve?domain=${target.first}$start" to
-                    "https://t.me/${target.first}" + (target.third?.let { "?start=${Uri.encode(it)}" } ?: "")
-            }
-            val deepUri = Uri.parse(deep)
-            val webUri = Uri.parse(web)
-            val candidates = ArrayList<Intent>()
-            for (pkg in knownTelegramPackages(context) + TG_PACKAGES) {
-                candidates.add(Intent(Intent.ACTION_VIEW, deepUri).setPackage(pkg))
-                candidates.add(Intent(Intent.ACTION_VIEW, webUri).setPackage(pkg))
-            }
-            candidates.add(Intent(Intent.ACTION_VIEW, deepUri))
-            for (intent in candidates) {
-                if (runCatching { context.startActivity(intent) }.isSuccess) return true
-            }
-            // Telegram is not installed at all: only then may the browser take over.
-            return runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, webUri)) }.isSuccess
+        if (target == null) {
+            val uri = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return false
+            return runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }.isSuccess
         }
-        val uri = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return false
-        return runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }.isSuccess
+        val (deep, web) = if (target.second != null) {
+            "tg://join?invite=${target.second}" to "https://t.me/+${target.second}"
+        } else {
+            val start = target.third?.let { "&start=${Uri.encode(it)}" }.orEmpty()
+            "tg://resolve?domain=${target.first}$start" to
+                "https://t.me/${target.first}" + (target.third?.let { "?start=${Uri.encode(it)}" } ?: "")
+        }
+        val deepUri = Uri.parse(deep)
+        val webUri = Uri.parse(web)
+        val packages = knownTelegramPackages(context) + TG_PACKAGES
+        for (pkg in packages) {
+            if (runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, deepUri).setPackage(pkg)) }.isSuccess) return true
+        }
+        if (runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, deepUri)) }.isSuccess) return true
+        // Scoped to Telegram only: an unscoped https://t.me link is what hands the user to a browser.
+        for (pkg in knownTelegramPackages(context)) {
+            if (runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, webUri).setPackage(pkg)) }.isSuccess) return true
+        }
+        // Telegram is not installed at all: only then may the browser take over.
+        return runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, webUri)) }.isSuccess
     }
 
+    /** Probing the tg:// scheme alone keeps browsers, which also claim https://t.me, out of the list. */
     private fun knownTelegramPackages(context: Context): List<String> = runCatching {
-        val pm = context.packageManager
-        val found = LinkedHashSet<String>()
-        for (probe in listOf(Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?domain=x")),
-                             Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/x")))) {
-            pm.queryIntentActivities(probe, 0).forEach { info -> found += info.activityInfo.packageName }
-        }
-        found.toList()
+        context.packageManager
+            .queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?domain=x")), 0)
+            .map { it.activityInfo.packageName }
+            .distinct()
     }.getOrDefault(emptyList())
 
     /** domain to invite-hash to start-param; null when the url is not a Telegram destination. */

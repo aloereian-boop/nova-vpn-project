@@ -30,8 +30,9 @@
     <string name="en">English</string>
     <string name="blocked">حساب شما مسدود شده است</string>
     <string name="quota_exceeded">حجم شما تمام شده است</string>
+    <string name="ping">پینگ</string>
     <string name="notif_channel">وضعیت VPN</string>
-    <string name="notif_connected">VPN متصل است</string>
+    <string name="notif_connected">AYANDE VPN IS CONNECTED</string>
     <string name="notif_desc">ترافیک شما محافظت می‌شود</string>
     <string name="download">دانلود</string>
     <string name="upload">آپلود</string>

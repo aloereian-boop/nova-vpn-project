@@ -122,7 +122,6 @@ class MainActivity : AppCompatActivity() {
         syncProfile()
         lifecycleScope.launch {
             runCatching { withContext(Dispatchers.IO) { ApiClient.register(this@MainActivity) } }
-            withContext(Dispatchers.IO) { ApiClient.reportUsage(0, 0) }.onSuccess { p -> lastDownTotal = p.used_bytes; lastUpTotal = 0L }
             if (Prefs.theme != appliedTheme) {
                 runOnUiThread { recreate() }
                 return@launch
@@ -330,6 +329,10 @@ class MainActivity : AppCompatActivity() {
             pingSelectedServer()
         } else {
             playDisconnectEffect()
+            downSpeed = 0L
+            upSpeed = 0L
+            // The service flushes its last usage delta asynchronously; give it time to land.
+            b.root.postDelayed({ syncProfile() }, 3000)
         }
     }
 
@@ -473,13 +476,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun checkNotice() {
-        lifecycleScope.launch {
-            val notice = withContext(Dispatchers.IO) { runCatching { ApiClient.fetchNotice().getOrNull() }.getOrNull() } ?: return@launch
-            if (notice.id <= Prefs.seenBroadcastId) return@launch
-            Prefs.seenBroadcastId = notice.id
-            withContext(Dispatchers.IO) { ApiClient.ackNotice() }
-            Notices.show(this@MainActivity, notice)
-        }
+        lifecycleScope.launch { withContext(Dispatchers.IO) { Notices.check(this@MainActivity) } }
     }
 
     private fun pingSelectedServer() {
@@ -487,7 +484,8 @@ class MainActivity : AppCompatActivity() {
         if (cfg.isBlank()) return
         lifecycleScope.launch {
             val ms = withContext(Dispatchers.IO) { com.mitarsom.vpn.data.Ping.measure(cfg) }
-            b.tvPing.text = if (ms > 0) "Ping ${ms}ms" else "Ping --"
+            val label = getString(R.string.ping)
+            b.tvPing.text = if (ms > 0) "$label ${ms}ms" else "$label --"
         }
     }
 

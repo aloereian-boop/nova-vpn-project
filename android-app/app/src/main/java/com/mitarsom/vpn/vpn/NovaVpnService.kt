@@ -7,10 +7,13 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.net.VpnService
 import android.os.Build
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
 import com.mitarsom.vpn.R
+import com.mitarsom.vpn.data.ApiClient
 import com.mitarsom.vpn.ui.MainActivity
+import com.mitarsom.vpn.ui.Notices
 import go.Seq
 import libv2ray.CoreCallbackHandler
 import libv2ray.CoreController
@@ -23,6 +26,10 @@ class NovaVpnService : VpnService() {
     private var coreController: CoreController? = null
     private val running = AtomicBoolean(false)
     private var statsThread: Thread? = null
+    private var sessionUp = 0L
+    private var sessionDown = 0L
+    private var reportedUp = 0L
+    private var reportedDown = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -85,6 +92,10 @@ class NovaVpnService : VpnService() {
 
     private fun startTunnel(configLink: String) {
         stopTunnel(silent = true)
+        sessionUp = 0L
+        sessionDown = 0L
+        reportedUp = 0L
+        reportedDown = 0L
         try {
             if (!initCoreEnvSafe()) {
                 sendStatus(false, "error:core env init failed: ${lastInitError ?: "unknown"} (geoAssets=${if (geoAssetsOk) "ok" else "missing"})")
@@ -163,13 +174,26 @@ class NovaVpnService : VpnService() {
     private fun startStatsLoop() {
         stopStatsLoop()
         statsThread = Thread {
+            var nextReport = 0L
+            var nextNotice = 0L
             while (running.get()) {
                 try {
                     val controller = coreController
                     if (controller != null && controller.isRunning) {
-                        val all = controller.queryAllOutboundTrafficStats()
-                        val (up, down) = parseTraffic(all)
+                        val (up, down) = parseTraffic(controller.queryAllOutboundTrafficStats())
+                        sessionUp = up
+                        sessionDown = down
                         sendStats(up, down)
+                        val now = System.currentTimeMillis()
+                        if (now >= nextReport) {
+                            nextReport = now + REPORT_INTERVAL_MS
+                            Thread { flushUsage(up, down) }.start()
+                        }
+                        // Connected is the one moment the OS will not freeze us: poll broadcasts now.
+                        if (now >= nextNotice) {
+                            nextNotice = now + NOTICE_INTERVAL_MS
+                            Thread { runCatching { Notices.check(this@NovaVpnService) } }.start()
+                        }
                     }
                 } catch (_: Throwable) {}
                 try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
@@ -177,46 +201,80 @@ class NovaVpnService : VpnService() {
         }.also { it.isDaemon = true; it.start() }
     }
 
+    /** The bot treats /api/v1/usage as an increment, so only advance the baseline once it lands. */
+    @Synchronized
+    private fun flushUsage(totalUp: Long, totalDown: Long) {
+        val up = (totalUp - reportedUp).coerceAtLeast(0L)
+        val down = (totalDown - reportedDown).coerceAtLeast(0L)
+        if (up == 0L && down == 0L) return
+        val sent = runCatching { ApiClient.reportUsage(up, down).isSuccess }.getOrDefault(false)
+        if (sent) {
+            reportedUp = totalUp
+            reportedDown = totalDown
+        }
+    }
+
     private fun stopStatsLoop() {
         statsThread?.interrupt()
         statsThread = null
     }
 
+    /**
+     * Xray emits stats as a flat map ("outbound>>>proxy>>>traffic>>>uplink": 123) or as nested
+     * objects, and the shape varies between core builds, so only the leaf key is trusted.
+     */
     private fun parseTraffic(json: String?): Pair<Long, Long> {
         if (json.isNullOrBlank()) return 0L to 0L
-        return try {
-            val obj = com.google.gson.JsonParser.parseString(json).asJsonObject
-            var up = 0L
-            var down = 0L
-            fun read(o: com.google.gson.JsonObject) {
-                up += o.get("uplink")?.asLong ?: o.get("up")?.asLong ?: 0L
-                down += o.get("downlink")?.asLong ?: o.get("down")?.asLong ?: 0L
-            }
-            if (obj.has("proxy") && obj.get("proxy").isJsonObject) {
-                read(obj.getAsJsonObject("proxy"))
-            } else {
-                for ((_, v) in obj.entrySet()) {
-                    if (v.isJsonObject) read(v.asJsonObject)
+        var up = 0L
+        var down = 0L
+        fun walk(node: com.google.gson.JsonElement, path: String) {
+            when {
+                node.isJsonObject -> node.asJsonObject.entrySet().forEach {
+                    walk(it.value, if (path.isEmpty()) it.key else "$path>${it.key}")
+                }
+                node.isJsonArray -> node.asJsonArray.forEach { walk(it, path) }
+                else -> {
+                    val p = path.lowercase()
+                    if (p.contains("inbound")) return
+                    val number = (node as? com.google.gson.JsonPrimitive)?.numberOrNull() ?: return
+                    when (p.substringAfterLast('>').substringAfterLast('.').trim('"', ' ')) {
+                        "uplink", "up" -> up += number.toLong()
+                        "downlink", "down" -> down += number.toLong()
+                    }
                 }
             }
-            if (up == 0L && down == 0L && (obj.has("uplink") || obj.has("downlink"))) read(obj)
-            up to down
-        } catch (_: Throwable) {
-            try {
-                val up = Regex("\"uplink\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toLong() ?: 0L
-                val down = Regex("\"downlink\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toLong() ?: 0L
-                up to down
-            } catch (_: Throwable) { 0L to 0L }
         }
+        try {
+            walk(com.google.gson.JsonParser.parseString(json), "")
+        } catch (_: Throwable) {
+            up = Regex("\"[^\"]*uplink\"\\s*:\\s*\"?(\\d+)", RegexOption.IGNORE_CASE).findAll(json)
+                .sumOf { it.groupValues[1].toLongOrNull() ?: 0L }
+            down = Regex("\"[^\"]*downlink\"\\s*:\\s*\"?(\\d+)", RegexOption.IGNORE_CASE).findAll(json)
+                .sumOf { it.groupValues[1].toLongOrNull() ?: 0L }
+        }
+        return up to down
     }
 
+    private fun com.google.gson.JsonPrimitive.numberOrNull(): Number? = runCatching {
+        if (isNumber) asDouble else if (isString) toString().trim('"').toDouble() else null
+    }.getOrNull()
+
     private fun stopTunnel(silent: Boolean = false) {
+        val pendingUp = sessionUp
+        val pendingDown = sessionDown
         running.set(false)
         stopStatsLoop()
         try { coreController?.stopLoop() } catch (_: Throwable) {}
         coreController = null
         try { vpnInterface?.close() } catch (_: Throwable) {}
         vpnInterface = null
+        // startTunnel's reconnect path is off-main, so it flushes inline and startTunnel can then
+        // safely zero the baselines; only a main-thread teardown has to hand the POST elsewhere.
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Thread { flushUsage(pendingUp, pendingDown) }.start()
+        } else {
+            flushUsage(pendingUp, pendingDown)
+        }
         if (!silent) sendStatus(false, "disconnected")
     }
 
@@ -294,6 +352,8 @@ class NovaVpnService : VpnService() {
         const val EXTRA_DOWN = "down"
 
         private const val MIN_GEO_SIZE = 100_000L
+        private const val REPORT_INTERVAL_MS = 30_000L
+        private const val NOTICE_INTERVAL_MS = 30_000L
         private val coreEnvReady = AtomicBoolean(false)
         private var lastInitError: String? = null
         private var geoAssetsOk = true
