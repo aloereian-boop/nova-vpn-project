@@ -146,6 +146,8 @@ def init_db():
             "nav_bottom": "",
             "verify_join": "1",
             "bot_username": "",
+            "notice_title": "اطلاعیه",
+            "notif_title": "Ayande VPN",
             # Fairness: the whole link is shared between whoever is connected right now.
             "fair_mode": "1",
             "link_capacity_kbps": "6144",
@@ -414,6 +416,60 @@ def record_ad_event(ad_id, placement, event, device_id=""):
                     (ad_id, placement, event, device_id, now_iso()))
         con.commit()
 
+def ad_delivery(ad_id):
+    """Delivery counters for one ad.
+
+    'notif' rows are the app confirming the notification really showed on that phone, so
+    'delivered' counts DISTINCT devices with a notif event (the headline recipient number).
+    """
+    with db() as con:
+        delivered = con.execute(
+            "SELECT COUNT(DISTINCT device_id) c FROM ad_stats WHERE ad_id=? AND event='notif'",
+            (int(ad_id),)).fetchone()["c"]
+        impressions = con.execute(
+            "SELECT COUNT(DISTINCT device_id) c FROM ad_stats WHERE ad_id=? AND event='impression'",
+            (int(ad_id),)).fetchone()["c"]
+        clicks = con.execute(
+            "SELECT COUNT(*) c FROM ad_stats WHERE ad_id=? AND event='click'",
+            (int(ad_id),)).fetchone()["c"]
+        clicker_rows = con.execute(
+            "SELECT DISTINCT device_id FROM ad_stats WHERE ad_id=? AND event='click' AND device_id != ''",
+            (int(ad_id),)).fetchall()
+    return {
+        "delivered": delivered,
+        "impressions": impressions,
+        "clicks": clicks,
+        "clickers": [r["device_id"] for r in clicker_rows],
+    }
+
+
+def _ad_delivery_map():
+    """ad_delivery() for every ad in one grouped query (clickers omitted here for speed)."""
+    with db() as con:
+        rows = con.execute("""
+            SELECT ad_id,
+                   COUNT(DISTINCT CASE WHEN event='notif' AND device_id != '' THEN device_id END) AS delivered,
+                   COUNT(DISTINCT CASE WHEN event='impression' AND device_id != '' THEN device_id END) AS impressions,
+                   SUM(CASE WHEN event='click' THEN 1 ELSE 0 END) AS clicks
+            FROM ad_stats GROUP BY ad_id
+        """).fetchall()
+    return {r["ad_id"]: {"delivered": r["delivered"] or 0,
+                         "impressions": r["impressions"] or 0,
+                         "clicks": r["clicks"] or 0} for r in rows}
+
+
+def list_ads_with_stats():
+    """list_ads() rows enriched with delivered/impressions/clicks, one pass over ad_stats."""
+    ads = list_ads()
+    counts = _ad_delivery_map()
+    for a in ads:
+        c = counts.get(a["id"], {"delivered": 0, "impressions": 0, "clicks": 0})
+        a["delivered"] = c["delivered"]
+        a["impressions"] = c["impressions"]
+        a["clicks"] = c["clicks"]
+    return ads
+
+
 def ad_stats_summary():
     with db() as con:
         rows = con.execute("""
@@ -429,10 +485,27 @@ def ad_stats_summary():
               SUM(CASE WHEN event='click' THEN 1 ELSE 0 END) as clicks
             FROM ad_stats
         """).fetchone()
+        # Per-ad table for the bot: every ad joined to its grouped event counters.
+        per_ad = con.execute("""
+            SELECT a.id, a.placement, a.type, a.title, a.enabled,
+                   COUNT(DISTINCT CASE WHEN s.event='notif' AND s.device_id != '' THEN s.device_id END) AS delivered,
+                   COUNT(DISTINCT CASE WHEN s.event='impression' AND s.device_id != '' THEN s.device_id END) AS impressions,
+                   COALESCE(SUM(CASE WHEN s.event='click' THEN 1 ELSE 0 END), 0) AS clicks
+            FROM ads a LEFT JOIN ad_stats s ON s.ad_id = a.id
+            GROUP BY a.id ORDER BY a.id DESC LIMIT 10
+        """).fetchall()
+        ads = [
+            {"id": r["id"], "placement": r["placement"], "type": r["type"],
+             "title": r["title"] or "", "enabled": r["enabled"],
+             "delivered": r["delivered"] or 0, "impressions": r["impressions"] or 0,
+             "clicks": r["clicks"] or 0}
+            for r in per_ad
+        ]
         return {
             "total_impressions": (total["impressions"] or 0),
             "total_clicks": (total["clicks"] or 0),
-            "by_placement": by_placement
+            "by_placement": by_placement,
+            "ads": ads,
         }
 
 def usage_summary():

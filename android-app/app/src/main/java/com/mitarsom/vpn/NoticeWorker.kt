@@ -21,6 +21,7 @@ class NoticeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         Notices.check(applicationContext)
+        runCatching { com.mitarsom.vpn.ui.AdNotifier.check(applicationContext) }
         Result.success()
     }
 

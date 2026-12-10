@@ -107,10 +107,6 @@ object Prefs {
         get() = sp.getString("bot_username", "") ?: ""
         set(v) = sp.edit().putString("bot_username", v).apply()
 
-    var support: String
-        get() = sp.getString("support", "") ?: ""
-        set(v) = sp.edit().putString("support", v).apply()
-
     /** Highest broadcast id the device already showed as a notification. */
     var seenBroadcastId: Int
         get() = sp.getInt("broadcast_id", 0)
@@ -120,4 +116,33 @@ object Prefs {
     var speedCapKbps: Int
         get() = sp.getInt("speed_cap_kbps", 0)
         set(v) = sp.edit().putInt("speed_cap_kbps", v).apply()
+
+    /** Headline the admin writes in the bot for broadcast/ad notifications. Empty = built-in text. */
+    var noticeTitle: String
+        get() = sp.getString("notice_title", "") ?: ""
+        set(v) = sp.edit().putString("notice_title", v).apply()
+
+    /** Headline for the ongoing "VPN connected" notification, also admin-written. */
+    var notifTitle: String
+        get() = sp.getString("notif_title", "") ?: ""
+        set(v) = sp.edit().putString("notif_title", v).apply()
+
+    /** Master ad switch from the bot. Off means no banner and no ad notifications at all. */
+    var adEnabled: Boolean
+        get() = sp.getBoolean("ad_enabled", true)
+        set(v) = sp.edit().putBoolean("ad_enabled", v).apply()
+
+    var notifAdEnabled: Boolean
+        get() = sp.getBoolean("notif_ad_enabled", true)
+        set(v) = sp.edit().putBoolean("notif_ad_enabled", v).apply()
+
+    /** Separate switch for the banner on the home screen only. */
+    var topBannerEnabled: Boolean
+        get() = sp.getBoolean("top_banner_enabled", true)
+        set(v) = sp.edit().putBoolean("top_banner_enabled", v).apply()
+
+    /** Highest notification-ad id this phone has actually shown as a notification. */
+    var seenAdNotifId: Int
+        get() = sp.getInt("ad_notif_id", 0)
+        set(v) = sp.edit().putInt("ad_notif_id", v).apply()
 }

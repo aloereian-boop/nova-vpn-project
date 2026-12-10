@@ -26,4 +26,10 @@
         <item name="android:textColor">?attr/appAccent</item>
         <item name="rippleColor">?attr/appPillFill</item>
     </style>
+
+    <!-- Window animations only: the menu panel slides in from the left edge like a drawer. -->
+    <style name="MenuDrawerWindow">
+        <item name="android:windowEnterAnimation">@anim/menu_slide_in_left</item>
+        <item name="android:windowExitAnimation">@anim/menu_slide_out_left</item>
+    </style>
 </resources>

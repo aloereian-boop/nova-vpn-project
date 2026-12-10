@@ -14,7 +14,6 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.LinearInterpolator
-import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -107,8 +106,6 @@ class MainActivity : AppCompatActivity() {
                 themes = { ThemePicker.show(this) },
                 usage = { showUsage() },
                 channel = { openTelegramUrl(Prefs.channelUrl) },
-                support = { openTelegramUrl(Prefs.support) },
-                api = { showApiSettings() },
                 about = { showAbout() }
             ))
         }
@@ -133,6 +130,7 @@ class MainActivity : AppCompatActivity() {
                 refreshServerLabel()
                 loadAd()
                 checkNotice()
+                checkAdNotice()
                 askNotificationPermission()
             }
         }
@@ -146,7 +144,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun noticeUrlFromIntent() {
         val url = intent?.getStringExtra(Notices.EXTRA_URL)?.takeIf { it.isNotBlank() } ?: return
+        val adId = intent.getIntExtra(AdNotifier.EXTRA_AD_ID, 0)
         intent?.removeExtra(Notices.EXTRA_URL)
+        intent?.removeExtra(AdNotifier.EXTRA_AD_ID)
+        if (adId > 0) AdNotifier.reportClick(this, adId)
         if (!Links.open(this, url)) toast(R.string.adlock_no_app)
     }
 
@@ -156,6 +157,7 @@ class MainActivity : AppCompatActivity() {
         loadAd()
         syncProfile()
         checkNotice()
+        checkAdNotice()
     }
 
     private fun registerReceiverSafely() {
@@ -212,11 +214,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun showAbout() {
         val crash = (com.mitarsom.vpn.data.CrashReporter.newest() ?: Prefs.lastCrash).take(1500)
+        val bot = Prefs.botUsername.removePrefix("@")
         val text = buildString {
             appendLine("${getString(R.string.app_name)}  v${com.mitarsom.vpn.BuildConfig.VERSION_NAME}")
-            if (Prefs.botUsername.isNotBlank()) appendLine("@${Prefs.botUsername.removePrefix("@")}")
-            if (Prefs.channelUrl.isNotBlank()) appendLine(Prefs.channelUrl)
-            append(getString(R.string.about_note))
+            appendLine(getString(R.string.about_note))
+            // Support lives in the bot now, so the about sheet only has to hand out its handle.
+            if (bot.isNotBlank()) appendLine(getString(R.string.about_support, "https://t.me/$bot"))
+            if (Prefs.channelUrl.isNotBlank()) appendLine("📢 ${Prefs.channelUrl.removePrefix("https://")}")
             // The stack of the last crash: without adb this is how a device-only fault is readable.
             if (crash.isNotBlank()) {
                 appendLine()
@@ -224,44 +228,55 @@ class MainActivity : AppCompatActivity() {
                 append(crash)
             }
         }.trim()
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(R.string.menu_about)
             .setMessage(text)
             .setPositiveButton(R.string.close_ok, null)
-            .show()
-    }
-
-    private fun showApiSettings() {
-        val input = EditText(this).apply {
-            hint = Prefs.apiBaseUrl
-            setText(Prefs.apiBaseUrl)
-            setSingleLine()
-        }
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("API")
-            .setView(input)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val v = input.text.toString().trim().trimEnd('/')
-                if (v.isNotEmpty()) {
-                    Prefs.apiBaseUrl = v
-                    toast(R.string.loading)
-                    syncProfile()
-                    loadAd()
-                }
+            .create()
+        dialog.show()
+        // A plain message renders the links as text; Linkify makes tapping them open Telegram.
+        runCatching {
+            dialog.findViewById<android.widget.TextView>(android.R.id.message)?.apply {
+                android.text.util.Linkify.addLinks(this, android.text.util.Linkify.WEB_URLS)
+                movementMethod = android.text.method.LinkMovementMethod.getInstance()
             }
-            .setNegativeButton(R.string.close_ok, null)
-            .show()
+        }
     }
 
     // ---------- ad slot ----------
 
     private fun loadAd() {
+        // The bot's switches are the point of having switches: an ad must not appear when the admin
+        // turned advertising off. Resume fires often, so the banner is refetched at most every few
+        // minutes -- every call is counted as an impression on the server.
+        if (!Prefs.adEnabled || !Prefs.topBannerEnabled) {
+            b.adTopContainer.visibility = View.GONE
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastAdFetchAt < AD_FETCH_INTERVAL_MS) return
+        lastAdFetchAt = now
         lifecycleScope.launch {
             val ad = withContext(Dispatchers.IO) {
                 runCatching { ApiClient.fetchAd("top").getOrNull() }.getOrNull()
-                    ?: runCatching { ApiClient.fetchAd("bottom").getOrNull() }.getOrNull()
             } ?: return@launch
             runOnUiThread { renderAd(ad) }
+        }
+    }
+
+    private var lastAdFetchAt = 0L
+
+    /**
+     * Notification-placement ad. Delivered on a worker thread; a phone that will not show
+     * notifications (permission off, channel muted) gets the same ad as a dialog so the campaign is
+     * not silently lost, and only then is it marked as seen.
+     */
+    private fun checkAdNotice() {
+        if (!Prefs.adEnabled || !Prefs.notifAdEnabled) return
+        lifecycleScope.launch {
+            val ad = withContext(Dispatchers.IO) { AdNotifier.fetch(this@MainActivity) } ?: return@launch
+            val posted = withContext(Dispatchers.IO) { AdNotifier.check(this@MainActivity, ad) }
+            if (!posted) runCatching { AdNotifier.showInApp(this@MainActivity, ad) }
         }
     }
 
@@ -512,7 +527,6 @@ class MainActivity : AppCompatActivity() {
     private fun renderSpeeds() {
         b.tvDownloadSpeed.text = "↓ " + fmtBytes(downSpeed) + "/s"
         b.tvUploadSpeed.text = "↑ " + fmtBytes(upSpeed) + "/s"
-        b.tvTrafficTotal.text = "${getString(R.string.total)}: ↓ ${fmtBytes(lastDownTotal)}  ·  ↑ ${fmtBytes(lastUpTotal)}"
         if (connected && !tickRunning) {
             tickRunning = true
             lastUpTime = System.currentTimeMillis()
@@ -564,9 +578,40 @@ class MainActivity : AppCompatActivity() {
                         // The tunnel reads the cap at connect time, so a fresh value has to land
                         // here too and not only inside flushUsage. 0 clears it: fairness is off.
                         Prefs.speedCapKbps = it.speed_cap_kbps
+                        renderQuota(it)
                     }
                 }
         }
+    }
+
+    /**
+     * Quota bar under the orb. Replaces the removed "total" line with the two figures that decide
+     * whether the user can keep going: how much of the allowance is gone and what is left.
+     */
+    private fun renderQuota(p: UserProfile) {
+        val quota = p.quota_bytes
+        val used = p.used_bytes
+        val left = (quota - used).coerceAtLeast(0L)
+        val pct = if (quota > 0) (used * 100 / quota).toInt().coerceIn(0, 100) else 0
+        b.progressQuota.progress = pct
+        b.tvQuotaPct.text = "$pct%"
+        b.tvQuotaInfo.text = buildString {
+            append(fmtBytes(used))
+            if (quota > 0) {
+                append(" / ")
+                append(fmtBytes(quota))
+                append(" · ")
+                append(getString(R.string.remaining))
+                append(" ")
+                append(fmtBytes(left))
+            }
+        }
+        val fair = buildString {
+            if (p.speed_cap_kbps > 0) appendLine(getString(R.string.speed_cap_value, p.speed_cap_kbps))
+            if (p.online_peers > 0) append(getString(R.string.online_count_value, p.online_peers))
+        }.trim()
+        b.tvFairInfo.text = fair
+        b.tvFairInfo.visibility = if (fair.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun checkNotice() {
@@ -628,5 +673,10 @@ class MainActivity : AppCompatActivity() {
         bannerView = null
         runCatching { unregisterReceiver(statusReceiver) }
         super.onDestroy()
+    }
+
+    companion object {
+        /** Resume happens on every dialog and every return to the foreground; keep banners rare. */
+        private const val AD_FETCH_INTERVAL_MS = 180_000L
     }
 }

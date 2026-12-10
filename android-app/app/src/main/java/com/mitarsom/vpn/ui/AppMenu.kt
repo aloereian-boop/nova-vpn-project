@@ -23,12 +23,25 @@ object AppMenu {
         val themes: () -> Unit,
         val usage: () -> Unit,
         val channel: () -> Unit,
-        val support: () -> Unit,
-        val api: () -> Unit,
         val about: () -> Unit
     )
 
     private class Entry(val asset: String, val label: String, val value: String?, val action: () -> Unit)
+
+    /**
+     * Slides the panel in from the left edge and pins it there, the way a navigation drawer does.
+     * Gravity.LEFT is absolute on purpose: the app is RTL, so START would open it on the right.
+     */
+    private fun drawerify(dialog: AlertDialog, activity: Activity) {
+        val window = dialog.window ?: return
+        window.setWindowAnimations(R.style.MenuDrawerWindow)
+        val density = activity.resources.displayMetrics.density
+        val width = (activity.resources.displayMetrics.widthPixels * 0.86f)
+            .toInt()
+            .coerceAtMost((330 * density).toInt())
+        window.setLayout(width, android.view.WindowManager.LayoutParams.MATCH_PARENT)
+        window.setGravity(android.view.Gravity.LEFT or android.view.Gravity.FILL_VERTICAL)
+    }
 
     fun show(activity: Activity, actions: Actions) {
         val entries = listOf(
@@ -41,8 +54,6 @@ object AppMenu {
             ),
             Entry("emoji_vault", activity.getString(R.string.menu_usage), null, actions.usage),
             Entry("emoji_club", activity.getString(R.string.menu_channel), null, actions.channel),
-            Entry("emoji_support", activity.getString(R.string.menu_support), null, actions.support),
-            Entry("emoji_phone", activity.getString(R.string.menu_api), null, actions.api),
             Entry("emoji_about", activity.getString(R.string.menu_about), null, actions.about)
         )
 
@@ -51,11 +62,10 @@ object AppMenu {
             .getOrNull()
 
         if (styled != null) {
-            runCatching { styled.show() }
-                .onFailure {
-                    CrashReporter.note(activity, "menu show", it)
-                    plain(activity, entries)
-                }
+            runCatching { styled.show() }.onFailure {
+                CrashReporter.note(activity, "menu show", it)
+                plain(activity, entries)
+            }
             return
         }
         // The animated list could not be built: a boring dialog still keeps every action reachable.
@@ -70,6 +80,7 @@ object AppMenu {
         binding.menuHeaderSticker.playAnimation()
 
         val dialog = AlertDialog.Builder(activity).setView(binding.root).create()
+        drawerify(dialog, activity)
         val inflater = LayoutInflater.from(activity)
         entries.forEach { entry ->
             val row = ItemMenuBinding.inflate(inflater, binding.menuRows, false)
@@ -93,9 +104,11 @@ object AppMenu {
             val labels = entries.map { e ->
                 if (e.value.isNullOrBlank()) e.label else "${e.label} · ${e.value}"
             }.toTypedArray()
-            AlertDialog.Builder(activity)
+            val dialog = AlertDialog.Builder(activity)
                 .setItems(labels) { d, i -> d.dismiss(); entries[i].action() }
-                .show()
-        }
+                .create()
+            drawerify(dialog, activity)
+            dialog.show()
+        }.onFailure { CrashReporter.note(activity, "menu plain", it) }
     }
 }

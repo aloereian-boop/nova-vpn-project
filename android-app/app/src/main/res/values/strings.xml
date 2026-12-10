@@ -59,15 +59,13 @@
     <string name="menu_themes">Themes</string>
     <string name="menu_usage">My quota</string>
     <string name="menu_channel">Telegram channel</string>
-    <string name="menu_support">Support</string>
-    <string name="menu_api">Server address</string>
     <string name="menu_about">About</string>
     <string name="quota_total">Total</string>
     <string name="speed_cap">Speed limit</string>
     <string name="online_now">Users online</string>
     <string name="speed_cap_value">⚖️ Your speed limit: %1$d KB/s</string>
     <string name="online_count_value">%1$d users online now</string>
-    <string name="about_note">Traffic is counted by the core and reported to the bot.</string>
+    <string name="about_note">Fast and free VPN.\nChannel: Ayande Crypto</string>
     <string name="last_crash">Last crash on this device:</string>
     <string name="check_status">Check status</string>
     <string name="checking">Checking…</string>
@@ -75,4 +73,6 @@
     <string name="ping_alive">%1$d ms</string>
     <string name="ping_dead">unreachable</string>
     <string name="ping_pending">…</string>
+    <string name="about_support">Support through the bot: %1$s</string>
+    <string name="notif_speeds">↓ %1$s  ↑ %2$s</string>
 </resources>

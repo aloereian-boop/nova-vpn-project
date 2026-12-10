@@ -18,6 +18,7 @@ object Theming {
 
     /** Emoji sticker that represents each palette in the picker and in the header. */
     val EMOJI = mapOf(
+        "aurora" to "theme_009.json",
         "slate" to "theme_001.json",
         "orchid" to "theme_002.json",
         "ruby" to "theme_003.json",
@@ -25,7 +26,11 @@ object Theming {
         "lemon" to "theme_005.json",
         "emerald" to "theme_006.json",
         "azure" to "theme_007.json",
-        "violet" to "theme_008.json"
+        "violet" to "theme_008.json",
+        "sunset" to "theme_010.json",
+        "mint" to "theme_011.json",
+        "grape" to "theme_012.json",
+        "ember" to "theme_013.json"
     )
 
     /** Persian labels, since the app ships fa-first. */

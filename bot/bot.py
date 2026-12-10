@@ -21,7 +21,7 @@ from db import (
     set_user_quota, add_user_usage, reset_user_usage, set_user_block,
     add_server, update_server, delete_server, get_server, list_servers,
     upsert_ad, list_ads, delete_ad, get_active_ad, record_ad_event,
-    ad_stats_summary, usage_summary,
+    ad_stats_summary, ad_delivery, list_ads_with_stats, usage_summary,
     count_online, speed_cap_kbps, fairness_summary, online_window_s,
     add_notice, list_notices, latest_notice, notice_delivery, record_notice_push,
 
@@ -355,15 +355,24 @@ async def cb_ad_stats(cb: CallbackQuery):
     text = "📊 <b>Ad Stats</b>\n\n"
     text += f"Total impressions: <b>{s['total_impressions']}</b>\n"
     text += f"Total clicks: <b>{s['total_clicks']}</b>\n\n"
-    for k,v in s["by_placement"].items():
+    for k, v in s["by_placement"].items():
         text += f"• {k}: {v['impressions']} imp / {v['clicks']} clicks\n"
-    await cb.message.edit_text(text, reply_markup=ads_menu(), parse_mode="HTML")
+    rows = s.get("ads") or []
+    if rows:
+        text += "\n📋 <b>جدول تبلیغ‌ها (۱۰ تبلیغ آخر)</b>\n"
+        text += "📲 = تعداد گوشی‌هایی که نوتیف تبلیغ روی آن‌ها نمایش داده شد\n\n"
+        for r in rows:
+            mark = "✅" if r["enabled"] else "❌"
+            title = (r["title"] or "-")[:22]
+            text += (f"{mark} <b>#{r['id']}</b> [{r['type']}] {r['placement']} · {title}\n"
+                     f"   📲 <b>{r['delivered']}</b> نفر دریافت · 👁 {r['impressions']} نمایش · 👆 {r['clicks']} کلیک\n")
+    await cb.message.edit_text(text[:3900], reply_markup=ads_menu(), parse_mode="HTML")
     await cb.answer()
 
 @router.callback_query(F.data == "ad:list")
 async def cb_ad_list(cb: CallbackQuery):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
-    ads = list_ads()
+    ads = list_ads_with_stats()
     if not ads:
         await cb.message.edit_text("هیچ تبلیغی ثبت نشده / No ads.", reply_markup=ads_menu())
         return await cb.answer()
@@ -372,12 +381,13 @@ async def cb_ad_list(cb: CallbackQuery):
     for a in ads[:25]:
         status = "✅" if a["enabled"] else "❌"
         text += f"{status} <b>#{a['id']}</b> [{a['type']}] {a['placement']} - {a['title'][:20]}\n"
+        text += f"   📲 ارسال شده به {a['delivered']} نفر · 👁 {a['impressions']} نمایش · 👆 {a['clicks']} کلیک\n"
         kb.append([
             InlineKeyboardButton(text=f"{'🔴' if a['enabled'] else '🟢'} #{a['id']}", callback_data=f"ad:toggle:{a['id']}"),
             InlineKeyboardButton(text=f"🗑 #{a['id']}", callback_data=f"ad:del:{a['id']}"),
         ])
     kb.append([InlineKeyboardButton(text="⬅️ بازگشت", callback_data="m:ads")])
-    await cb.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=kb), parse_mode="HTML")
+    await cb.message.edit_text(text[:3900], reply_markup=InlineKeyboardMarkup(inline_keyboard=kb), parse_mode="HTML")
     await cb.answer()
 
 @router.callback_query(F.data.startswith("ad:toggle:"))
@@ -423,7 +433,7 @@ async def ad_type(cb: CallbackQuery, state: FSMContext):
         [InlineKeyboardButton(text="موقع اتصال (متن کوتاه) / On connect", callback_data="adpl:connect")],
         [InlineKeyboardButton(text="📺 فول‌اسکرین موقع اتصال / Full screen on connect", callback_data="adpl:connect_full")],
         [InlineKeyboardButton(text="📺 فول‌اسکرین موقع قطع / Full screen on disconnect", callback_data="adpl:disconnect_full")],
-        [InlineKeyboardButton(text="نوتیفیکیشن / Notification", callback_data="adpl:notification")],
+        [InlineKeyboardButton(text="🔔 نوتیفیکیشن گوشی / Phone notification", callback_data="adpl:notification")],
     ])
     await cb.message.edit_text("جایگاه تبلیغ؟ / Placement?", reply_markup=kb)
     await cb.answer()
@@ -497,8 +507,16 @@ async def ad_click_url(msg: Message, state: FSMContext):
     if ad_type == "channel" and v and not v.startswith("http"):
         v = "https://t.me/" + v.lstrip("@").strip("/")
     data["click_url"] = v
-    aid = upsert_ad(ad_type, data["placement"], 1, data.get("title",""), data.get("body",""), data.get("image_url",""), data.get("click_url",""), "", "")
+    ad_type = data.get("type", "manual")
+    placement = data.get("placement", "top")
+    aid = upsert_ad(ad_type, placement, 1, data.get("title",""), data.get("body",""), data.get("image_url",""), data.get("click_url",""), "", "")
     await state.clear()
+    if placement == "notification":
+        note = ("\n\n🔔 این تبلیغ به‌صورت <b>نوتیفیکیشن اپ</b> روی گوشی همه کاربران ارسال می‌شود."
+                "\nتعداد گوشی‌هایی که نوتیف روی آن‌ها نمایش داده شده را در «📋 لیست تبلیغات» "
+                "و «📊 آمار تبلیغات» (خط 📲) می‌توانید ببینید.")
+        await msg.answer(f"✅ تبلیغ ذخیره شد. ID: {aid}{note}", reply_markup=ads_menu(), parse_mode="HTML")
+        return
     note = " (تا بازدید کاربر از کانال بسته نمی‌شود)" if ad_type == "channel" else ""
     await msg.answer(f"✅ تبلیغ ذخیره شد{note}. ID: {aid}", reply_markup=ads_menu())
 
@@ -719,97 +737,374 @@ def theme_label(key):
     return key or "aurora"
 
 
-def settings_menu():
+def online_window_text():
+    try:
+        return f"{online_window_s()} ثانیه"
+    except Exception:
+        return "-"
+
+
+# --- Categorized settings panel ---
+# One description per key so the admin always knows what a switch does before touching it.
+CATEGORIES = {
+    "channel": {
+        "label": "🔐 کانال و عضویت / Channel",
+        "header": "🔐 <b>کانال و عضویت اجباری</b>\nهرچه اینجا ست می‌شود، شرط ورود کاربر به برنامه است: کانال، بررسی عضویت و آیدی ربات.",
+        "items": [
+            ("set", "force_join_channel", "📢 کانال اجباری",
+             "آیدی کانالی که کاربر باید عضو شود (با @ یا لینک کامل). برای حذف '-' بفرستید."),
+            ("toggle", "verify_join", "🔎 احراز عضویت",
+             "روشن = ربات با تلگرام چک می‌کند کاربر واقعاً عضو کانال باشد. خاموش = فقط پیام عضویت نشان داده می‌شود."),
+            ("set", "bot_username", "🤖 آیدی ربات",
+             "نام کاربری ربات که در اپ نشان داده می‌شود (اتصال به ربات). با @ یا بدون @؛ خالی = خودکار از تلگرام."),
+            ("btn", "lock:probe", "🔐 تست قفل کانال",
+             "همین حالا بررسی می‌کند ربات ادمین کانال هست و قفل واقعاً کار می‌کند."),
+        ],
+    },
+    "app": {
+        "label": "🎨 ظاهر برنامه / Appearance",
+        "header": "🎨 <b>ظاهر برنامه</b>\nنام، تم رنگی و جای منوی ناوبری در اپ اندروید. تغییرات با همگام‌سازی یا باز‌کردن مجدد اپ اعمال می‌شود.",
+        "items": [
+            ("set", "app_name", "📛 نام اپ",
+             "نامی که بالای برنامه نمایش داده می‌شود. مثال: MITARSOM VPN"),
+            ("set", "default_lang", "🌐 زبان پیش‌فرض",
+             "زبان اولیه اپ برای کاربر جدید: فقط fa یا en"),
+            ("btn", "theme:pick", "🎨 تم برنامه", None, "theme"),
+            ("btn", "nav:top", "⬆️ نویگیشن بالا", None, "navtop"),
+            ("btn", "nav:bottom", "⬇️ نویگیشن پایین", None, "navbottom"),
+        ],
+    },
+    "quota": {
+        "label": "📦 حجم و کاربران / Quota & users",
+        "header": "📦 <b>حجم و کاربران</b>\nحجم پیش‌فرض هر کاربر تازه و حالت نگهداری کل سرویس.",
+        "items": [
+            ("set", "default_quota_gb", "📦 حجم پیش‌فرض",
+             "حجم اولیه هر کاربر جدید به گیگابایت (عدد خالی). مثال: 5 یا 10"),
+            ("set", "maintenance", "🚧 حالت نگهداری",
+             "1 = برنامه برای همه در حالت نگهداری است و اتصال قطع می‌شود. 0 = عادی."),
+        ],
+    },
+    "fair": {
+        "label": "⚖️ عدالت سرعت / Fair speed",
+        "header": "⚖️ <b>عدالت سرعت</b>\nپهنای کل لینک بین کاربران آنلاین تقسیم می‌شود تا یک نفر کل خط را نبلعد. همه سرعت‌ها بر حسب KB/s.",
+        "items": [
+            ("toggle", "fair_mode", "⚖️ محدودیت سرعت",
+             "روشن = اپ سهم منصفانه هر کاربر را اعمال می‌کند. خاموش = بدون هیچ محدودیتی."),
+            ("set", "link_capacity_kbps", "🔗 پهنای لینک",
+             "کل پهنای لینک سرور بر حسب KB/s (عدد خالی، بدون واحد). مثال: 6144 ≈ 6 Mbps"),
+            ("set", "max_speed_kbps", "🔝 سقف هر کاربر",
+             "حداکثر سرعت هر کاربر (KB/s). 0 = بدون سقف. مثال: 1536"),
+            ("set", "min_speed_kbps", "🔰 کف هر کاربر",
+             "حداقل سرعتی که حتی در شلوغی به هر کاربر می‌ماند (KB/s). مثال: 96"),
+            ("set", "online_window_s", "🕐 پنجره آنلاین",
+             "کاربری که تا این ثانیه قبل آخرین heartbeat را زده، آنلاین حساب می‌شود. عدد بین 15 تا 3600. مثال: 120"),
+            ("btn", "fair:view", "📊 وضعیت فعلی محدودیت", None, "fair"),
+        ],
+    },
+    "ads": {
+        "label": "📣 تبلیغات / Ads",
+        "header": "📣 <b>تبلیغات</b>\nکلیدهای خاموش/روشن هر جایگاه. بقیه کار تبلیغ (افزودن، لیست، آمار 📲) در منوی «📣 تبلیغات» است.",
+        "items": [
+            ("toggle", "ad_enabled", "📣 همه تبلیغات",
+             "کلید اصلی. خاموش = هیچ تبلیغی به گوشی نمی‌رسد."),
+            ("toggle", "top_banner_enabled", "🔝 بنر بالا",
+             "روشن = بنر بالای صفحه اصلی برنامه نمایش داده می‌شود."),
+            ("toggle", "connect_ad_enabled", "📺 تبلیغ اتصال/قطع",
+             "روشن = تبلیغ‌های موقع اتصال (متنی و فول‌اسکرین) نمایش داده می‌شوند."),
+            ("toggle", "notif_ad_enabled", "🔔 نوتیف تبلیغاتی",
+             "روشن = تبلیغ با جایگاه «نوتیفیکیشن گوشی» روی نوار اعلان ارسال می‌شود."),
+            ("btn", "m:ads", "📣 مدیریت و آمار تبلیغات",
+             "افزودن، لیست و آمار 📲 گوشی‌هایی که تبلیغ را دریافت کرده‌اند."),
+        ],
+    },
+    "notify": {
+        "label": "🔔 اطلاعیه‌ها و نوتیفیکیشن / Notices",
+        "header": "🔔 <b>اطلاعیه‌ها و نوتیفیکیشن</b>\nعنوان نوتیفیکیشن‌هایی که اپ روی گوشی نشان می‌دهد و ارسال پیام برای همه کاربران.",
+        "items": [
+            ("set", "notice_title", "📣 عنوان اطلاعیه",
+             "تیتری که بالای نوتیف اطلاعیه‌ها (broadcast) روی گوشی نوشته می‌شود. مثال: اطلاعیه"),
+            ("set", "notif_title", "🛡 عنوان نوتیف VPN",
+             "تیتر نوتیفیکیشن‌های خودِ برنامه (اتصال/قطع VPN) روی گوشی. مثال: Ayande VPN"),
+            ("btn", "bc:send", "📣 نوشتن و ارسال نوتیف برای همه", None, "bcsend"),
+            ("btn", "bc:list", "🗂 لیست اطلاعیه‌ها", None, "bclist"),
+        ],
+    },
+    "support": {
+        "label": "🛠 پشتیبانی و عیب‌یابی / Support",
+        "header": "🛠 <b>پشتیبانی و عیب‌یابی</b>\nآیدی پشتیبانی که در اپ نشان داده می‌شود و گزارش خرابی‌های ارسال‌شده از گوشی‌ها.",
+        "items": [
+            ("set", "support_username", "🛠 پشتیبانی",
+             "یوزرنیم پشتیبانی که در برنامه نشان داده می‌شود (بدون @). برای حذف '-' بفرستید."),
+            ("btn", "crash:view", "🐞 گزارش خرابی اپ", None, "crash"),
+        ],
+    },
+}
+
+
+def _dyn_label(kind, key, s, fair, crashes):
+    """Button label that carries the CURRENT value of the setting."""
+    on = lambda v: "✅ روشن" if (v or "1") == "1" else "❌ خاموش"
+    if kind == "toggle":
+        return f"{on(s.get(key))} · {key}"
+    if key == "default_quota_gb":
+        return f"📦 حجم پیش‌فرض: {s.get('default_quota_gb', '5')} GB"
+    if key == "app_name":
+        return f"📛 نام اپ: {s.get('app_name', 'MITARSOM VPN')}"
+    if key == "default_lang":
+        return f"🌐 زبان پیش‌فرض: {s.get('default_lang', 'fa')}"
+    if key == "maintenance":
+        return f"🚧 نگهداری: {on(s.get('maintenance', '0'))}"
+    if key == "support_username":
+        return f"🛠 پشتیبانی: @{(s.get('support_username') or '').lstrip('@') or '-'}"
+    if key == "force_join_channel":
+        ch = channel_handle(s.get("force_join_channel", ""))
+        return f"📢 کانال اجباری: @{ch or '-'}"
+    if key == "bot_username":
+        return f"🤖 آیدی ربات: @{(s.get('bot_username') or '').lstrip('@') or 'خودکار'}"
+    if key == "notice_title":
+        return f"📣 عنوان اطلاعیه: {s.get('notice_title') or 'اطلاعیه'}"
+    if key == "notif_title":
+        return f"🛡 عنوان نوتیف VPN: {s.get('notif_title') or 'Ayande VPN'}"
+    if key == "link_capacity_kbps":
+        return f"🔗 پهنای لینک: {kb_speed(fair['capacity'])}"
+    if key == "max_speed_kbps":
+        return f"🔝 سقف کاربر: {kb_speed(fair['ceiling'])}"
+    if key == "min_speed_kbps":
+        return f"🔰 کف کاربر: {kb_speed(fair['floor'])}"
+    if key == "online_window_s":
+        return f"🕐 پنجره آنلاین: {online_window_text()}"
+    return f"{key}: {s.get(key, '-') or '-'}"
+
+
+def _btn_text(bkey, s, fair, crashes):
+    if bkey == "theme":
+        return f"🎨 تم فعلی: {theme_label(s.get('app_theme', 'aurora'))}"
+    if bkey == "navtop":
+        n = len([x for x in (s.get("nav_top") or "").splitlines() if x.strip()])
+        return f"⬆️ نویگیشن بالا: {n} آیتم" if n else "⬆️ نویگیشن بالا: بدون آیتم"
+    if bkey == "navbottom":
+        n = len([x for x in (s.get("nav_bottom") or "").splitlines() if x.strip()])
+        return f"⬇️ نویگیشن پایین: {n} آیتم" if n else "⬇️ نویگیشن پایین: بدون آیتم"
+    if bkey == "fair":
+        return f"📊 الان آنلاین: {fair['online']} · سهم هرکس: {kb_speed(fair['cap'])}"
+    if bkey == "crash":
+        return f"🐞 گزارش خرابی: {crashes['total']} مورد از {crashes['devices']} دستگاه"
+    if bkey == "bcsend":
+        return "📣 نوشتن و ارسال نوتیف برای همه"
+    if bkey == "bclist":
+        return "🗂 لیست اطلاعیه‌ها و آمار دیده‌شدن"
+    return bkey
+
+
+def category_menu(cat):
+    """One screen per category: every item = a description line + a current-value button."""
+    spec = CATEGORIES[cat]
     s = all_settings()
     fair = fairness_summary()
     crashes = crash_stats()
-    kb = [
-        [InlineKeyboardButton(text=f"حجم پیش‌فرض: {s.get('default_quota_gb','5')} GB", callback_data="set:default_quota_gb")],
-        [InlineKeyboardButton(text=f"نام اپ: {s.get('app_name','MITARSOM VPN')}", callback_data="set:app_name")],
-        [InlineKeyboardButton(text=f"پشتیبانی: {s.get('support_username','-') or '-'}", callback_data="set:support_username")],
-        [InlineKeyboardButton(text=f"کانال اجباری: {s.get('force_join_channel','-') or '-'}", callback_data="set:force_join_channel")],
-        [InlineKeyboardButton(text=f"قفل با احضای عضویت: {'✅ روشن' if s.get('verify_join','1') == '1' else '❌ خاموش'}", callback_data="toggle:verify_join")],
-        [InlineKeyboardButton(text=f"🎨 تم برنامه: {theme_label(s.get('app_theme','aurora'))}", callback_data="theme:pick")],
-        [InlineKeyboardButton(text="⬆️ نویگیشن بالا", callback_data="nav:top"),
-         InlineKeyboardButton(text="⬇️ نویگیشن پایین", callback_data="nav:bottom")],
-        [InlineKeyboardButton(text="📣 نوتیفیکیشن برای همه", callback_data="bc:send"),
-         InlineKeyboardButton(text="🗂 اطلاعیه‌ها", callback_data="bc:list")],
-        [InlineKeyboardButton(text="🔐 تست قفل کانال", callback_data="lock:probe")],
-        [InlineKeyboardButton(text=f"⚖️ محدودیت سرعت: {'✅ فعال' if fair['enabled'] else '❌ خاموش'}", callback_data="toggle:fair_mode")],
-        [InlineKeyboardButton(text=f"پهنای لینک: {kb_speed(fair['capacity'])}", callback_data="set:link_capacity_kbps")],
-        [InlineKeyboardButton(text=f"سقف هر کاربر: {kb_speed(fair['ceiling'])}", callback_data="set:max_speed_kbps"),
-         InlineKeyboardButton(text=f"کف: {kb_speed(fair['floor'])}", callback_data="set:min_speed_kbps")],
-        [InlineKeyboardButton(text=f"🟢 الان آنلاین: {fair['online']} · سهم هرکس: {kb_speed(fair['cap'])}", callback_data="fair:view")],
-        [InlineKeyboardButton(text=f"🐞 گزارش خرابی اپ: {crashes['total']}", callback_data="crash:view")],
-        [InlineKeyboardButton(text=f"نگهداری: {s.get('maintenance','0')}", callback_data="set:maintenance")],
-        [InlineKeyboardButton(text=f"زبان پیش‌فرض: {s.get('default_lang','fa')}", callback_data="set:default_lang")],
-        [InlineKeyboardButton(text="⬅️ بازگشت", callback_data="m:main")],
-    ]
+    lines = [spec["header"], ""]
+    kb = []
+    for item in spec["items"]:
+        kind = item[0]
+        if kind in ("set", "toggle"):
+            _, key, emoji_label, desc = item
+            cb = f"{kind}:cfg:{cat}:{key}"
+            lines.append(f"🏷 {emoji_label} — {desc}")
+            kb.append([InlineKeyboardButton(text=_dyn_label(kind, key, s, fair, crashes), callback_data=cb)])
+        else:
+            _, cb, static, desc = item[0], item[1], item[2], (item[3] if len(item) > 3 else None)
+            bkey = item[4] if len(item) > 4 else None
+            label = _btn_text(bkey, s, fair, crashes) if bkey else static
+            if desc:
+                lines.append(f"🏷 {static} — {desc}")
+            kb.append([InlineKeyboardButton(text=label, callback_data=cb)])
+        lines.append("")
+    kb.append([InlineKeyboardButton(text="⬅️ بازگشت به تنظیمات", callback_data="m:settings")])
+    text = "\n".join(lines)
+    return InlineKeyboardMarkup(inline_keyboard=kb), text[:3900]
+
+
+def settings_menu(cat=None):
+    """Category screen markup; no/unknown arg = root category list (keeps old call sites working)."""
+    if cat in CATEGORIES:
+        kb, _ = category_menu(cat)
+        return kb
+    return settings_root_menu()
+
+
+def settings_root_menu():
+    kb = [[InlineKeyboardButton(text=spec["label"], callback_data=f"cfg:{name}")]
+          for name, spec in CATEGORIES.items()]
+    kb.append([InlineKeyboardButton(text="⬅️ بازگشت / Back", callback_data="m:main")])
     return InlineKeyboardMarkup(inline_keyboard=kb)
+
+
+async def settings_back(state):
+    """Where action screens (🔐/⚖️/🐞) return to: the category the admin came from, else root."""
+    try:
+        cat = (await state.get_data() or {}).get("cfg_cat")
+    except Exception:
+        cat = None
+    if cat in CATEGORIES:
+        return back_menu(f"cfg:{cat}")
+    return back_menu("m:settings")
+
 
 @router.callback_query(F.data == "m:settings")
 async def cb_settings(cb: CallbackQuery):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
-    await cb.message.edit_text("⚙️ تنظیمات / Settings\nروی هر مورد بزنید تا تغییر دهید.", reply_markup=settings_menu())
+    text = ("⚙️ <b>تنظیمات برنامه</b>\n\nهر دسته یک صفحه دارد؛ داخل هر دسته توضیح کامل آن گزینه "
+            "نوشته شده و روی دکمهٔ مقدار فعلی بزنید تا تغییرش دهید.")
+    await cb.message.edit_text(text, reply_markup=settings_root_menu(), parse_mode="HTML")
     await cb.answer()
+
+
+@router.callback_query(F.data.startswith("cfg:"))
+async def cb_cfg_category(cb: CallbackQuery, state: FSMContext):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    cat = cb.data.split(":", 1)[1]
+    if cat not in CATEGORIES: return await cb.answer("Unknown category", show_alert=True)
+    # Remember where the admin is so action screens (📊/🐞) can return to the same category.
+    await state.update_data(cfg_cat=cat)
+    kb, text = category_menu(cat)
+    await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    await cb.answer()
+
 
 @router.callback_query(F.data.startswith("toggle:"))
 async def cb_toggle_key(cb: CallbackQuery):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
-    key = cb.data.split(":", 1)[1]
+    raw = cb.data.split(":", 1)[1]
+    parts = raw.split(":")
+    cat, key = (parts[1], ":".join(parts[2:])) if parts[0] == "cfg" else ("", raw)
     new = "0" if get_setting(key, "1") == "1" else "1"
     set_setting(key, new)
-    await cb.message.edit_text("⚙️ تنظیمات / Settings", reply_markup=settings_menu())
+    if cat in CATEGORIES:
+        kb, text = category_menu(cat)
+        await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    else:
+        await cb.message.edit_text("⚙️ تنظیمات / Settings", reply_markup=settings_menu())
     await cb.answer("Saved")
+
 
 @router.callback_query(F.data.startswith("set:"))
 async def cb_set_key(cb: CallbackQuery, state: FSMContext):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
-    key = cb.data.split(":",1)[1]
+    raw = cb.data.split(":", 1)[1]
+    parts = raw.split(":")
+    cat, key = (parts[1], ":".join(parts[2:])) if parts[0] == "cfg" else ("", raw)
+    await state.update_data(key=key, cat=cat)
     await state.set_state(SettingsEdit.value)
-    await state.update_data(key=key)
+    desc = ""
+    for item in CATEGORIES.get(cat, {}).get("items", []):
+        if len(item) >= 4 and item[0] in ("set", "toggle") and item[1] == key:
+            desc = f"🏷 {item[2]} — {item[3]}\n\n"
+            break
     prompts = {
-        "default_quota_gb": "حجم پیش‌فرض (گیگابایت) را بفرستید / Send default quota GB:",
-        "app_name": "نام اپ را بفرستید / Send app name:",
-        "support_username": "یوزرنیم پشتیبانی (بدون @) یا '-' / Support username:",
-        "force_join_channel": "کانال اجباری (@channel) یا '-' / Force join channel:",
-        "maintenance": "حالت نگهداری؟ 0 یا 1 / Maintenance? 0 or 1:",
-        "default_lang": "زبان پیش‌فرض fa یا en / Default lang fa or en:",
-        "link_capacity_kbps": "کل پهنای لینک چقدر است؟ (KB/s، عدد خالی) / Total link capacity in KB/s:",
-        "max_speed_kbps": "سقف سرعت هر کاربر (KB/s). برای حذف سقف '-' بفرستید / Per-user ceiling in KB/s:",
-        "min_speed_kbps": "حداقل سرعتی که به هر کاربر می‌ماند (KB/s) / Per-user floor in KB/s:",
+        "default_quota_gb": "حجم پیش‌فرض هر کاربر جدید به گیگابایت (عدد خالی) بفرستید.\nمثال: 5 یا 10",
+        "app_name": "نام اپ را بفرستید.\nمثال: MITARSOM VPN",
+        "support_username": "یوزرنیم پشتیبانی (بدون @) یا '-' برای حذف.",
+        "force_join_channel": "آیدی کانال اجباری (مثال: @mitarsom یا لینک کامل) یا '-' برای حذف.",
+        "bot_username": "نام کاربری ربات (با @ یا بدون @، مثال: @mitarsom_bot) یا '-' برای خالی/خودکار.",
+        "maintenance": "حالت نگهداری؟ 1 = کل برنامه در حالت نگهداری، 0 = عادی",
+        "default_lang": "زبان پیش‌فرض: فقط fa یا en",
+        "link_capacity_kbps": "کل پهنای لینک بر حسب KB/s (عدد خالی).\nمثال: 6144 ≈ 6 Mbps",
+        "max_speed_kbps": "سقف سرعت هر کاربر (KB/s). 0 = بدون سقف. مثال: 1536",
+        "min_speed_kbps": "حداقل سرعت هر کاربر در شلوغی (KB/s). مثال: 96",
+        "online_window_s": "پنجره آنلاین (ثانیه، عدد بین 15 تا 3600). مثال: 120",
+        "notice_title": "تیتری که بالای نوتیف اطلاعیه‌ها روی گوشی نوشته می‌شود.\nمثال: اطلاعیه",
+        "notif_title": "تیتر نوتیفیکیشن‌های اتصال/قطع VPN روی گوشی.\nمثال: Ayande VPN",
     }
-    await cb.message.edit_text(prompts.get(key, f"Send value for {key}:"), reply_markup=back_menu("m:settings"))
+    cur = get_setting(key, "")
+    head = f"مقدار فعلی: <code>{cur or '-'}</code>\n\n"
+    await cb.message.edit_text(f"{desc}{head}{prompts.get(key, f'Send value for {key}:')}",
+                               reply_markup=back_menu(f"cfg:{cat}" if cat in CATEGORIES else "m:settings"),
+                               parse_mode="HTML")
     await cb.answer()
 
 
-NUMERIC_KEYS = {"link_capacity_kbps", "max_speed_kbps", "min_speed_kbps", "default_quota_gb"}
+NUMERIC_KEYS = {"link_capacity_kbps", "max_speed_kbps", "min_speed_kbps", "default_quota_gb", "online_window_s"}
+
+
+def normalize_handle(raw):
+    """Strip @, t.me links and whitespace from a Telegram handle; ''/'-' clears it."""
+    value = (raw or "").strip()
+    if value in ("", "-"):
+        return ""
+    for prefix in ("https://t.me/", "http://t.me/", "t.me/", "https://telegram.me/", "telegram.me/", "@"):
+        if value.lower().startswith(prefix):
+            value = value[len(prefix):]
+            break
+    return value.split("/")[0].strip().lstrip("@")
+
 
 @router.message(SettingsEdit.value)
 async def set_value(msg: Message, state: FSMContext):
     if not admin_only(msg.from_user.id): return
     data = await state.get_data()
     key = data["key"]
-    val = msg.text.strip()
+    cat = data.get("cat") or ""
+
+    async def done():
+        # state.clear() would also forget which category screen we are on; keep that memory alive
+        await state.clear()
+        if cat in CATEGORIES:
+            await state.update_data(cfg_cat=cat)
+        elif cat:
+            # Legacy bare "cfg:x" keys written before the category prefix existed.
+            await state.update_data(cfg_cat=cat[4:] if cat.startswith("cfg:") else cat)
+
+    raw = (msg.text or "").strip()
+    markup = settings_menu(cat if cat in CATEGORIES else None)
+    if key == "default_lang":
+        v = raw.lower()
+        if v not in ("fa", "en"):
+            return await msg.answer("فقط fa یا en مجاز است. دوباره بفرستید. / Only fa or en.")
+        set_setting(key, v)
+        await done()
+        return await msg.answer(f"✅ ذخیره شد / Saved: {key} = {v}", reply_markup=markup)
+    if key == "bot_username":
+        v = normalize_handle(raw)
+        set_setting(key, v)
+        await done()
+        done_text = f"✅ ذخیره شد / Saved: bot_username = @{v}" if v else "✅ bot_username خالی شد (از تلگرام خودکار پر می‌شود)."
+        return await msg.answer(done_text, reply_markup=markup)
+    if key == "maintenance":
+        if raw not in ("0", "1"):
+            return await msg.answer("فقط 0 یا 1 بفرستید. / Only 0 or 1.")
+        set_setting(key, raw)
+        await done()
+        return await msg.answer(f"✅ ذخیره شد / Saved: maintenance = {raw}", reply_markup=markup)
+    if key == "online_window_s":
+        if not raw.isdigit():
+            return await msg.answer("فقط عدد صحیح (ثانیه) بفرستید. / Whole seconds please.")
+        n = int(raw)
+        if n < 15 or n > 3600:
+            return await msg.answer("❌ مقدار نامعتبر: پنجره آنلاین باید بین 15 تا 3600 ثانیه باشد "
+                                    "(مثلاً 120). دوباره بفرستید.")
+        set_setting(key, str(n))
+        await done()
+        return await msg.answer(f"✅ ذخیره شد: کاربری تا {n} ثانیه پیش آنلاین حساب می‌شود.",
+                                reply_markup=markup)
+    val = raw
     if val == "-": val = ""
     if key in NUMERIC_KEYS:
         if not val.isdigit():
             return await msg.answer("فقط عدد صحیح بفرستید (بدون واحد). / Whole number please.")
         set_setting(key, str(int(val)))
-        await state.clear()
+        await done()
         fresh = fairness_summary()
-        return await msg.answer(
-            f"✅ ذخیره شد / Saved: {key} = {val}\n\n"
-            f"الان آنلاین: {fresh['online']} · سهم هر کاربر: {kb_speed(fresh['cap'])}",
-            reply_markup=settings_menu(),
-        )
+        extra = ""
+        if key in ("link_capacity_kbps", "max_speed_kbps", "min_speed_kbps"):
+            extra = f"\n\nالان آنلاین: {fresh['online']} · سهم هر کاربر: {kb_speed(fresh['cap'])}"
+        return await msg.answer(f"✅ ذخیره شد / Saved: {key} = {val}{extra}", reply_markup=markup)
     set_setting(key, val)
-    await state.clear()
-    await msg.answer(f"✅ ذخیره شد / Saved: {key} = {val}", reply_markup=settings_menu())
+    await done()
+    await msg.answer(f"✅ ذخیره شد / Saved: {key} = {val}", reply_markup=markup)
 
 
 @router.callback_query(F.data == "crash:view")
-async def cb_crash_view(cb: CallbackQuery):
+async def cb_crash_view(cb: CallbackQuery, state: FSMContext):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
     rows = list_crashes(8)
     stats = crash_stats()
@@ -828,22 +1123,26 @@ async def cb_crash_view(cb: CallbackQuery):
             head.append("")
         text = "\n".join(head)
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🧹 پاک کردن", callback_data="crash:clear"),
-         InlineKeyboardButton(text="⬅️ بازگشت", callback_data="m:settings")],
+        [InlineKeyboardButton(text="🧹 پاک کردن", callback_data="crash:clear")],
     ])
-    await cb.message.edit_text(text[:3800], reply_markup=kb)
+    kb += (await settings_back(state)).inline_keyboard
+    await cb.message.edit_text(text[:3800], reply_markup=InlineKeyboardMarkup(inline_keyboard=kb))
     await cb.answer()
 
 @router.callback_query(F.data == "crash:clear")
-async def cb_crash_clear(cb: CallbackQuery):
+async def cb_crash_clear(cb: CallbackQuery, state: FSMContext):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
     clear_crashes()
-    await cb.message.edit_text("🐞 گزارشی نیست.", reply_markup=settings_menu())
+    try:
+        cat = (await state.get_data() or {}).get("cfg_cat")
+    except Exception:
+        cat = None
+    await cb.message.edit_text("🐞 گزارشی نیست.", reply_markup=settings_menu(cat if cat in CATEGORIES else None))
     await cb.answer("Cleared")
 
 
 @router.callback_query(F.data == "fair:view")
-async def cb_fair_view(cb: CallbackQuery):
+async def cb_fair_view(cb: CallbackQuery, state: FSMContext):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
     f = fairness_summary()
     text = (
@@ -858,7 +1157,7 @@ async def cb_fair_view(cb: CallbackQuery):
         "عدد <b>0</b> در «سقف هر کاربر» یعنی بدون سقف.\n"
         "اگر «محدودیت سرعت» خاموش باشد، اپ هیچ محدودیتی اعمال نمی‌کند."
     )
-    await cb.message.edit_text(text, reply_markup=back_menu("m:settings"), parse_mode="HTML")
+    await cb.message.edit_text(text, reply_markup=await settings_back(state), parse_mode="HTML")
     await cb.answer()
 
 # --- Theme / Nav / Broadcast ---
@@ -996,7 +1295,7 @@ async def deliver_broadcast(bot: Bot, admin_id: int, notice_id: int, text: str, 
     await bot.send_message(admin_id, result)
 
 @router.callback_query(F.data == "lock:probe")
-async def cb_lock_probe(cb: CallbackQuery, bot: Bot):
+async def cb_lock_probe(cb: CallbackQuery, bot: Bot, state: FSMContext):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
     channel = channel_handle(get_setting("force_join_channel", ""))
     verify = get_setting("verify_join", "1") == "1"
@@ -1017,7 +1316,7 @@ async def cb_lock_probe(cb: CallbackQuery, bot: Bot):
                 lines.append(f"⚠️ ربات فقط عضو عادی است ({member.status}) — برای احراز عضویت باید ادمین باشد.")
         except Exception as e:
             lines.append(f"⛔️ ربات نمی‌تواند کانال را بخواند: <code>{str(e)[:110]}</code>\nربات را ادمین کانال کنید (با حق مدیریت اعضا).")
-    await cb.message.edit_text("\n".join(lines), reply_markup=back_menu("m:settings"), parse_mode="HTML")
+    await cb.message.edit_text("\n".join(lines), reply_markup=await settings_back(state), parse_mode="HTML")
     await cb.answer()
 
 # --- Main ---

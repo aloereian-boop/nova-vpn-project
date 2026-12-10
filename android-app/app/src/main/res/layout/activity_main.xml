@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Home screen, rebuilt for 1.3.7. Every id the Kotlin binds is kept: stickerHeader (the menu),
+  tvSubtitle, the adTop* card, cardConnect with the orb (shockA/shockB/ringOuter/ringDash/
+  btnConnect/lottiePower), tvStatus/tvStatusHint/tvConnectLabel, the speed row, cardServer and
+  flashOverlay. The old "total traffic" line and the "Sponsored" badge are gone for good; the quota
+  strip below the orb replaces them with something the user can actually act on.
+-->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -7,382 +14,433 @@
 
     <View
         android:id="@+id/glowTop"
-        android:layout_width="380dp"
-        android:layout_height="380dp"
+        android:layout_width="400dp"
+        android:layout_height="400dp"
         android:layout_gravity="top|end"
-        android:layout_marginTop="-150dp"
-        android:layout_marginEnd="-130dp"
-        android:alpha="0.7"
+        android:layout_marginTop="-170dp"
+        android:layout_marginEnd="-150dp"
+        android:alpha="0.65"
         android:background="@drawable/glow_blue" />
 
     <View
         android:id="@+id/glowBottom"
-        android:layout_width="360dp"
-        android:layout_height="360dp"
+        android:layout_width="380dp"
+        android:layout_height="380dp"
         android:layout_gravity="bottom|start"
-        android:layout_marginStart="-140dp"
-        android:layout_marginBottom="-150dp"
-        android:alpha="0.6"
+        android:layout_marginStart="-160dp"
+        android:layout_marginBottom="-170dp"
+        android:alpha="0.55"
         android:background="@drawable/glow_cyan" />
 
-    <LinearLayout
+    <ScrollView
+        android:id="@+id/mainScroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical">
+        android:clipToPadding="false"
+        android:fillViewport="true"
+        android:overScrollMode="never"
+        android:scrollbars="none">
 
-        <ScrollView
-            android:id="@+id/mainScroll"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:clipToPadding="false"
-            android:fillViewport="true"
-            android:overScrollMode="never"
-            android:scrollbars="none">
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="16dp"
+            android:paddingBottom="20dp">
 
+            <!-- Header. The animated sticker on the leading side is the menu button. -->
             <LinearLayout
+                android:id="@+id/headerBlock"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingHorizontal="18dp"
-                android:paddingTop="18dp"
-                android:paddingBottom="14dp">
+                android:background="@drawable/bg_glass"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="9dp">
 
-                <!-- Header: single line with the animated sticker beside the name -->
+                <com.airbnb.lottie.LottieAnimationView
+                    android:id="@+id/stickerHeader"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="10dp"
+                    android:background="@drawable/bg_icon_button"
+                    android:clickable="true"
+                    android:contentDescription="@string/menu"
+                    android:focusable="true"
+                    android:padding="2dp"
+                    app:lottie_autoPlay="true"
+                    app:lottie_fileName="sticker.json"
+                    app:lottie_loop="true" />
+
                 <LinearLayout
-                    android:id="@+id/headerBlock"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_glass"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="10dp">
-
-                    <!-- Doubles as the menu button: the app has no hamburger anywhere else. -->
-                    <com.airbnb.lottie.LottieAnimationView
-                        android:id="@+id/stickerHeader"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:layout_marginEnd="10dp"
-                        android:background="@drawable/bg_icon_button"
-                        android:clickable="true"
-                        android:contentDescription="@string/menu"
-                        android:focusable="true"
-                        android:padding="2dp"
-                        app:lottie_fileName="sticker.json"
-                        app:lottie_autoPlay="true"
-                        app:lottie_loop="true" />
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
                     <TextView
                         android:id="@+id/tvAppName"
-                        android:layout_width="0dp"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
                         android:ellipsize="end"
                         android:letterSpacing="-0.02"
                         android:maxLines="1"
                         android:text="@string/app_name"
                         android:textColor="?attr/appText"
-                        android:textSize="22sp"
+                        android:textSize="19sp"
                         android:textStyle="bold" />
 
                     <TextView
-                        android:id="@+id/tvSubtitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/bg_pill_accent"
-                        android:paddingHorizontal="10dp"
-                        android:paddingVertical="5dp"
-                        android:text="@string/about"
-                        android:textColor="?attr/appAccent"
-                        android:textSize="10sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <!-- Ad banner above the connection card -->
-                <LinearLayout
-                    android:id="@+id/adTopContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_ad_card"
-                    android:orientation="vertical"
-                    android:padding="14dp"
-                    android:visibility="gone">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/adTopBadge"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_pill_accent"
-                            android:paddingHorizontal="8dp"
-                            android:paddingVertical="3dp"
-                            android:text="@string/sponsored"
-                            android:textColor="?attr/appAccent"
-                            android:textSize="9sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/adTopTitle"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="8dp"
-                            android:layout_weight="1"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:textColor="?attr/appText"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <ImageView
-                        android:id="@+id/adTopImage"
-                        android:layout_width="match_parent"
-                        android:layout_height="104dp"
-                        android:layout_marginTop="8dp"
-                        android:background="@drawable/bg_image_placeholder"
-                        android:scaleType="centerCrop"
-                        android:visibility="gone" />
-
-                    <TextView
-                        android:id="@+id/adTopBody"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="1dp"
                         android:ellipsize="end"
-                        android:maxLines="2"
+                        android:maxLines="1"
+                        android:text="@string/about"
                         android:textColor="?attr/appTextMuted"
-                        android:textSize="12sp" />
-
-                    <FrameLayout
-                        android:id="@+id/admobTopFrame"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:visibility="gone" />
+                        android:textSize="11sp" />
                 </LinearLayout>
 
-                <!-- Connection -->
+                <TextView
+                    android:id="@+id/tvSubtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_pill_accent"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="5dp"
+                    android:textColor="?attr/appAccent"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Ad card. No "Sponsored" ribbon: the admin asked for it out. -->
+            <LinearLayout
+                android:id="@+id/adTopContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_ad_card"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="@drawable/ripple_white"
+                android:orientation="vertical"
+                android:padding="13dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/adTopTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="?attr/appText"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <ImageView
+                    android:id="@+id/adTopImage"
+                    android:layout_width="match_parent"
+                    android:layout_height="112dp"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_image_placeholder"
+                    android:contentDescription="@string/ad"
+                    android:scaleType="centerCrop"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/adTopBody"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="3"
+                    android:textColor="?attr/appTextMuted"
+                    android:textSize="12sp" />
+
+                <FrameLayout
+                    android:id="@+id/admobTopFrame"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- Orb -->
+            <LinearLayout
+                android:id="@+id/cardConnect"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingHorizontal="16dp"
+                android:paddingTop="18dp"
+                android:paddingBottom="16dp">
+
+                <TextView
+                    android:id="@+id/tvStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/disconnected"
+                    android:textColor="?attr/appText"
+                    android:textSize="19sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvStatusHint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="@string/status_not_secure"
+                    android:textColor="?attr/appTextMuted"
+                    android:textSize="12sp" />
+
+                <FrameLayout
+                    android:layout_width="224dp"
+                    android:layout_height="224dp"
+                    android:layout_marginTop="6dp">
+
+                    <View
+                        android:id="@+id/shockA"
+                        android:layout_width="170dp"
+                        android:layout_height="170dp"
+                        android:layout_gravity="center"
+                        android:alpha="0"
+                        android:background="@drawable/ring_shockwave" />
+
+                    <View
+                        android:id="@+id/shockB"
+                        android:layout_width="170dp"
+                        android:layout_height="170dp"
+                        android:layout_gravity="center"
+                        android:alpha="0"
+                        android:background="@drawable/ring_shockwave" />
+
+                    <View
+                        android:id="@+id/ringOuter"
+                        android:layout_width="214dp"
+                        android:layout_height="214dp"
+                        android:layout_gravity="center"
+                        android:alpha="0.35"
+                        android:background="@drawable/ring_glow" />
+
+                    <View
+                        android:id="@+id/ringDash"
+                        android:layout_width="198dp"
+                        android:layout_height="198dp"
+                        android:layout_gravity="center"
+                        android:alpha="0"
+                        android:background="@drawable/ring_dashed" />
+
+                    <FrameLayout
+                        android:id="@+id/btnConnect"
+                        android:layout_width="172dp"
+                        android:layout_height="172dp"
+                        android:layout_gravity="center"
+                        android:background="@drawable/bg_connect_off"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:foreground="@drawable/ripple_white">
+
+                        <com.airbnb.lottie.LottieAnimationView
+                            android:id="@+id/lottiePower"
+                            android:layout_width="100dp"
+                            android:layout_height="100dp"
+                            android:layout_gravity="center"
+                            app:lottie_autoPlay="true"
+                            app:lottie_fileName="vpn_off.json"
+                            app:lottie_loop="true" />
+                    </FrameLayout>
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/tvConnectLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/connect"
+                    android:textColor="?attr/appAccent"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <!-- down / up / ping on one line. Nothing else: the session total used to sit here. -->
                 <LinearLayout
-                    android:id="@+id/cardConnect"
+                    android:id="@+id/speedRow"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_card"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical"
-                    android:padding="22dp">
+                    android:background="@drawable/bg_nav_pill"
+                    android:gravity="center"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="11dp">
 
                     <TextView
-                        android:id="@+id/tvStatus"
+                        android:id="@+id/tvDownloadSpeed"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/disconnected"
-                        android:textColor="?attr/appText"
-                        android:textSize="20sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvStatusHint"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="@string/status_not_secure"
-                        android:textColor="?attr/appTextMuted"
-                        android:textSize="12sp" />
-
-                    <FrameLayout
-                        android:layout_width="216dp"
-                        android:layout_height="216dp"
-                        android:layout_marginTop="12dp">
-
-                        <View
-                            android:id="@+id/shockA"
-                            android:layout_width="170dp"
-                            android:layout_height="170dp"
-                            android:layout_gravity="center"
-                            android:alpha="0"
-                            android:background="@drawable/ring_shockwave" />
-
-                        <View
-                            android:id="@+id/shockB"
-                            android:layout_width="170dp"
-                            android:layout_height="170dp"
-                            android:layout_gravity="center"
-                            android:alpha="0"
-                            android:background="@drawable/ring_shockwave" />
-
-                        <View
-                            android:id="@+id/ringOuter"
-                            android:layout_width="210dp"
-                            android:layout_height="210dp"
-                            android:layout_gravity="center"
-                            android:alpha="0.35"
-                            android:background="@drawable/ring_glow" />
-
-                        <View
-                            android:id="@+id/ringDash"
-                            android:layout_width="194dp"
-                            android:layout_height="194dp"
-                            android:layout_gravity="center"
-                            android:alpha="0"
-                            android:background="@drawable/ring_dashed" />
-
-                        <FrameLayout
-                            android:id="@+id/btnConnect"
-                            android:layout_width="168dp"
-                            android:layout_height="168dp"
-                            android:layout_gravity="center"
-                            android:background="@drawable/bg_connect_off"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:foreground="@drawable/ripple_white">
-
-                            <!-- Replaces the old white power glyph: animated sticker per VPN state. -->
-                            <com.airbnb.lottie.LottieAnimationView
-                                android:id="@+id/lottiePower"
-                                android:layout_width="96dp"
-                                android:layout_height="96dp"
-                                android:layout_gravity="center"
-                                app:lottie_autoPlay="true"
-                                app:lottie_fileName="vpn_off.json"
-                                app:lottie_loop="true" />
-                        </FrameLayout>
-                    </FrameLayout>
-
-                    <TextView
-                        android:id="@+id/tvConnectLabel"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="@string/connect"
+                        android:text="↓ 0 B/s"
                         android:textColor="?attr/appAccent"
-                        android:textSize="16sp"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
 
-                    <!-- download + upload on one line inside the connection card -->
-                    <LinearLayout
-                        android:id="@+id/speedRow"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:background="@drawable/bg_nav_pill"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="10dp">
-
-                        <TextView
-                            android:id="@+id/tvDownloadSpeed"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="↓ 0 B/s"
-                            android:textColor="?attr/appAccent"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <View
-                            android:layout_width="1dp"
-                            android:layout_height="14dp"
-                            android:layout_marginHorizontal="12dp"
-                            android:background="?attr/appStroke" />
-
-                        <TextView
-                            android:id="@+id/tvUploadSpeed"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="↑ 0 B/s"
-                            android:textColor="?attr/appPrimary2"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <View
-                            android:layout_width="1dp"
-                            android:layout_height="14dp"
-                            android:layout_marginHorizontal="12dp"
-                            android:background="?attr/appStroke" />
-
-                        <TextView
-                            android:id="@+id/tvPing"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="--"
-                            android:textColor="?attr/appTextMuted"
-                            android:textSize="13sp" />
-                    </LinearLayout>
+                    <View
+                        android:layout_width="1dp"
+                        android:layout_height="14dp"
+                        android:layout_marginHorizontal="12dp"
+                        android:background="?attr/appStroke" />
 
                     <TextView
-                        android:id="@+id/tvTrafficTotal"
-                        android:layout_width="match_parent"
+                        android:id="@+id/tvUploadSpeed"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:gravity="center"
-                        android:text="@string/total"
+                        android:text="↑ 0 B/s"
+                        android:textColor="?attr/appPrimary2"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <View
+                        android:layout_width="1dp"
+                        android:layout_height="14dp"
+                        android:layout_marginHorizontal="12dp"
+                        android:background="?attr/appStroke" />
+
+                    <TextView
+                        android:id="@+id/tvPing"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/ping_pending"
+                        android:textColor="?attr/appTextMuted"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Quota strip: the same numbers the bot shows, instead of the removed total line. -->
+            <LinearLayout
+                android:id="@+id/cardQuota"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/your_traffic"
+                        android:textColor="?attr/appText"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvQuotaPct"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textColor="?attr/appAccent"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <ProgressBar
+                    android:id="@+id/progressQuota"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="8dp"
+                    android:layout_marginTop="10dp"
+                    android:max="100"
+                    android:progress="0"
+                    android:progressBackgroundTint="?attr/appPillFill"
+                    android:progressTint="?attr/appAccent" />
+
+                <TextView
+                    android:id="@+id/tvQuotaInfo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/loading"
+                    android:textColor="?attr/appTextMuted"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/tvFairInfo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="?attr/appTextMuted"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- Server picker -->
+            <LinearLayout
+                android:id="@+id/cardServer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_nav_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="@drawable/ripple_white"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="14dp">
+
+                <ImageView
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:contentDescription="@string/select_server"
+                    android:src="@drawable/ic_globe"
+                    app:tint="?attr/appPrimary" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/select_server"
                         android:textColor="?attr/appTextMuted"
                         android:textSize="11sp" />
 
-                    <!-- Server selection inside the connection card -->
-                    <LinearLayout
-                        android:id="@+id/cardServer"
-                        android:layout_width="match_parent"
+                    <TextView
+                        android:id="@+id/tvSelectedServer"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:background="@drawable/bg_nav_pill"
-                        android:foreground="@drawable/ripple_white"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:padding="14dp">
-
-                        <ImageView
-                            android:layout_width="24dp"
-                            android:layout_height="24dp"
-                            android:src="@drawable/ic_globe"
-                            app:tint="?attr/appPrimary" />
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/select_server"
-                                android:textColor="?attr/appTextMuted"
-                                android:textSize="11sp" />
-
-                            <TextView
-                                android:id="@+id/tvSelectedServer"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:text="@string/no_server"
-                                android:textColor="?attr/appText"
-                                android:textSize="15sp"
-                                android:textStyle="bold" />
-                        </LinearLayout>
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="‹"
-                            android:textColor="?attr/appAccent"
-                            android:textSize="24sp" />
-                    </LinearLayout>
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="@string/no_server"
+                        android:textColor="?attr/appText"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
                 </LinearLayout>
 
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="›"
+                    android:textColor="?attr/appAccent"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
             </LinearLayout>
-        </ScrollView>
-    </LinearLayout>
+
+        </LinearLayout>
+    </ScrollView>
 
     <View
         android:id="@+id/flashOverlay"

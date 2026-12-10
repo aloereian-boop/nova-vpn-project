@@ -16,8 +16,8 @@ android {
         applicationId = "com.mitarsom.vpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 20
-        versionName = "1.3.6"
+        versionCode = 21
+        versionName = "1.3.7"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -68,8 +68,26 @@ android {
     }
 
     packaging {
+        // 60 MB of this APK is two copies of libgojni.so, stored uncompressed by default. Letting
+        // the installer extract them instead of mmap-ing straight out of the archive deflates the
+        // file the user downloads by roughly half, and costs nothing but a little app-data space.
+        jniLibs.useLegacyPackaging = true
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/*.version"
+            excludes += "/META-INF/*.kotlin_module"
+            excludes += "/DebugProbesKt.bin"
+        }
+    }
+
+    // The file people download is named like every other app's: name + version, no -release tail.
+    @Suppress("UnstableApiUsage")
+    applicationVariants.all {
+        val variant = this
+        if (variant.buildType.name != "release") return@all
+        val name = "AyandeVPN-${variant.versionName ?: defaultConfig.versionName}.apk"
+        variant.outputs.forEach { output ->
+            (output as? com.android.build.gradle.internal.api.BaseVariantOutputImpl)?.outputFileName = name
         }
     }
 }

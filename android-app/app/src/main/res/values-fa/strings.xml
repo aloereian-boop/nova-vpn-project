@@ -59,15 +59,13 @@
     <string name="menu_themes">تم‌ها</string>
     <string name="menu_usage">سهمیه من</string>
     <string name="menu_channel">کانال تلگرام</string>
-    <string name="menu_support">پشتیبانی</string>
-    <string name="menu_api">آدرس سرور</string>
     <string name="menu_about">درباره</string>
     <string name="quota_total">کل</string>
     <string name="speed_cap">سقف سرعت</string>
     <string name="online_now">کاربران آنلاین</string>
     <string name="speed_cap_value">⚖️ سقف سرعت شما: %1$d کیلوبایت بر ثانیه</string>
     <string name="online_count_value">%1$d کاربر هم‌اکنون آنلاین</string>
-    <string name="about_note">مصرف توسط هستهٔ VPN شمارش و برای ربات ارسال می‌شود.</string>
+    <string name="about_note">وی‌پی‌ان پرسرعت و رایگان 🚀\nکانال: آینده کریپتو</string>
     <string name="last_crash">آخرین خطای این گوشی:</string>
     <string name="check_status">بررسی وضعیت</string>
     <string name="checking">در حال بررسی…</string>
@@ -75,4 +73,6 @@
     <string name="ping_alive">%1$d ms</string>
     <string name="ping_dead">پاسخ نمی‌دهد</string>
     <string name="ping_pending">…</string>
+    <string name="about_support">پشتیبانی از طریق ربات: %1$s</string>
+    <string name="notif_speeds">↓ %1$s  ↑ %2$s</string>
 </resources>

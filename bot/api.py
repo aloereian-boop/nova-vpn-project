@@ -107,6 +107,8 @@ async def register_device(request):
         "nav_bottom": settings.get("nav_bottom", ""),
         "verify_join": settings.get("verify_join", "1"),
         "bot_username": settings.get("bot_username", ""),
+        "notice_title": settings.get("notice_title") or "اطلاعیه",
+        "notif_title": settings.get("notif_title") or "Ayande VPN",
         "broadcast_id": str(notice["id"]),
         "broadcast_text": notice["text"],
         "broadcast_url": notice["url"],
@@ -209,11 +211,24 @@ async def admin_crashes(request):
 async def get_ad(request):
     placement = request.query.get("placement", "top")
     device_id = request.headers.get("X-Device-Id", "")
+    # Master switches from settings: an ad placement the admin switched off must return
+    # nothing at all and record nothing either.
+    settings = all_settings()
+    if settings.get("ad_enabled", "1") == "0":
+        return ok({"ad": None})
+    if placement == "top" and settings.get("top_banner_enabled", "1") == "0":
+        return ok({"ad": None})
+    if placement in ("connect", "connect_full", "disconnect_full") and settings.get("connect_ad_enabled", "1") == "0":
+        return ok({"ad": None})
+    if placement == "notification" and settings.get("notif_ad_enabled", "1") == "0":
+        return ok({"ad": None})
     ad = get_active_ad(placement)
     if not ad:
         return ok({"ad": None})
-    # record impression
-    record_ad_event(ad["id"], placement, "impression", device_id)
+    # A notification is only fetched, not displayed yet; the app confirms it via /ad/seen
+    # with event 'notif', so no 'impression' row here. Visual placements keep impressions.
+    if placement != "notification":
+        record_ad_event(ad["id"], placement, "impression", device_id)
     # sanitize
     out = {
         "id": ad["id"],
@@ -236,6 +251,24 @@ async def ad_click(request):
     if ad_id:
         record_ad_event(int(ad_id), placement, "click", device_id)
     return ok({"recorded": True})
+
+
+async def ad_seen(request):
+    """The app posts this when a notification-placement ad actually showed on the phone.
+
+    No admin secret needed, mirroring /ad/click; X-Device-Id header wins over the body.
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    ad_id = body.get("ad_id")
+    if not ad_id:
+        return err("ad_id required")
+    placement = body.get("placement", "notification")
+    device_id = request.headers.get("X-Device-Id", "") or body.get("device_id", "")
+    record_ad_event(int(ad_id), placement, "notif", device_id)
+    return ok({"ad_id": int(ad_id), "event": "notif"})
 
 async def channel_status(request):
     """AdLock screen polls this: the page may only close once the bound account really joined."""
@@ -318,6 +351,7 @@ def create_api_app():
     app.router.add_post("/api/v1/crash", report_crash)
     app.router.add_get("/api/v1/ad", get_ad)
     app.router.add_post("/api/v1/ad/click", ad_click)
+    app.router.add_post("/api/v1/ad/seen", ad_seen)
     app.router.add_get("/api/v1/channel/status", channel_status)
     app.router.add_get("/api/v1/notice", get_notice)
     app.router.add_post("/api/v1/notice/ack", ack_notice)

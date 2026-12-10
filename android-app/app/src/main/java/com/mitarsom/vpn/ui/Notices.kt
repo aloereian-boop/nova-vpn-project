@@ -48,7 +48,7 @@ object Notices {
         activity.runOnUiThread {
             if (activity.isFinishing) return@runOnUiThread
             val builder = AlertDialog.Builder(activity)
-                .setTitle(activity.getString(R.string.notice_title))
+                .setTitle(AdNotifier.title(activity))
                 .setMessage(notice.text)
             if (notice.url.isNotBlank()) {
                 builder.setPositiveButton(activity.getString(R.string.adlock_open)
@@ -67,14 +67,14 @@ object Notices {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
         if (!nm.areNotificationsEnabled()) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL, ctx.getString(R.string.notice_title), NotificationManager.IMPORTANCE_HIGH)
+            val channel = NotificationChannel(CHANNEL, AdNotifier.title(ctx), NotificationManager.IMPORTANCE_HIGH)
             channel.description = notice.text
             nm.createNotificationChannel(channel)
         }
         val open = Intent(ctx, MainActivity::class.java).putExtra(EXTRA_URL, notice.url)
         val builder = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_shield)
-            .setContentTitle(ctx.getString(R.string.notice_title))
+            .setContentTitle(AdNotifier.title(ctx))
             .setContentText(notice.text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(notice.text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)

@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import com.mitarsom.vpn.R
 import com.mitarsom.vpn.data.ApiClient
 import com.mitarsom.vpn.data.Prefs
+import com.mitarsom.vpn.ui.AdNotifier
 import com.mitarsom.vpn.ui.MainActivity
 import com.mitarsom.vpn.ui.Notices
 import go.Seq
@@ -27,6 +28,8 @@ class NovaVpnService : VpnService() {
     private var coreController: CoreController? = null
     private val running = AtomicBoolean(false)
     private var statsThread: Thread? = null
+    private var lastNotifAt = 0L
+    private var lastNotifText = ""
     private var sessionUp = 0L
     private var sessionDown = 0L
     private var pendingUp = 0L
@@ -212,6 +215,7 @@ class NovaVpnService : VpnService() {
                             pendingDown += down
                         }
                         sendStats(sessionUp, sessionDown)
+                        pushNotifSpeed(up, down)
                         val now = System.currentTimeMillis()
                         if (now >= nextReport) {
                             nextReport = now + REPORT_INTERVAL_MS
@@ -222,7 +226,11 @@ class NovaVpnService : VpnService() {
                         // Connected is the one moment the OS will not freeze us: poll broadcasts now.
                         if (now >= nextNotice) {
                             nextNotice = now + NOTICE_INTERVAL_MS
-                            Thread { runCatching { Notices.check(this@NovaVpnService) } }.start()
+                            Thread {
+                                runCatching { Notices.check(this@NovaVpnService) }
+                                // Ad notifications ride the same tick: the shade is already unlocked here.
+                                runCatching { AdNotifier.check(this@NovaVpnService) }
+                            }.start()
                         }
                     }
                 } catch (_: Throwable) {}
@@ -296,25 +304,42 @@ class NovaVpnService : VpnService() {
         if (!silent) sendStatus(false, "disconnected")
     }
 
-    private fun startForegroundNotification() {
-        val nm = getSystemService(NotificationManager::class.java)
-        val channelId = "ayande_vpn"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(channelId, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW)
-            nm.createNotificationChannel(ch)
-        }
+    private fun buildNotification(body: String): Notification {
         val pi = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
         )
-        val notif: Notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle(getString(R.string.notif_connected))
-            .setContentText(getString(R.string.notif_desc))
+        return NotificationCompat.Builder(this, "ayande_vpn")
+            .setContentTitle(Prefs.notifTitle.ifBlank { getString(R.string.notif_connected) })
+            .setContentText(body)
             .setSmallIcon(R.drawable.ic_shield)
             .setContentIntent(pi)
             .setOngoing(true)
             .build()
-        startForeground(1, notif)
+    }
+
+    private fun startForegroundNotification() {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel("ayande_vpn", getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW)
+            nm.createNotificationChannel(ch)
+        }
+        startForeground(1, buildNotification(getString(R.string.notif_desc)))
+    }
+
+    /** Live up/down rates in the ongoing notification, throttled so it does not thrash the shade. */
+    private fun pushNotifSpeed(up: Long, down: Long) {
+        val now = System.currentTimeMillis()
+        if (now - lastNotifAt < NOTIF_INTERVAL_MS) return
+        lastNotifAt = now
+        val text = getString(
+            R.string.notif_speeds,
+            com.mitarsom.vpn.util.Fmt.perSecond(down),
+            com.mitarsom.vpn.util.Fmt.perSecond(up)
+        )
+        if (text == lastNotifText) return
+        lastNotifText = text
+        runCatching { getSystemService(NotificationManager::class.java).notify(1, buildNotification(text)) }
     }
 
     private fun sendStatus(connected: Boolean, reason: String = "") {
@@ -372,6 +397,7 @@ class NovaVpnService : VpnService() {
         private const val MIN_GEO_SIZE = 100_000L
         private const val REPORT_INTERVAL_MS = 30_000L
         private const val NOTICE_INTERVAL_MS = 30_000L
+        private const val NOTIF_INTERVAL_MS = 2_000L
         private val coreEnvReady = AtomicBoolean(false)
         private var lastInitError: String? = null
         private var geoAssetsOk = true

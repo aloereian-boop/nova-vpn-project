@@ -70,9 +70,15 @@ object ApiClient {
         val type = object : TypeToken<Map<String, Any>>() {}.type
         val root: Map<String, Any> = gson.fromJson(body, type)
         val settings = (root["data"] as? Map<*, *>)?.get("settings") as? Map<*, *>
-        when (val channel = settings?.get("force_join_channel")?.toString()?.trim()) {
+        // The bot stores "@channel" or a full link; t.me/@name is not a route and lands on a dead page.
+        when (val raw = settings?.get("force_join_channel")?.toString()?.trim()) {
             null, "", "-" -> Unit
-            else -> Prefs.channelUrl = if (channel.contains("/")) channel else "https://t.me/$channel"
+            else -> {
+                val handle = raw.removePrefix("https://").removePrefix("http://")
+                    .removePrefix("t.me/").removePrefix("www.t.me/").removePrefix("telegram.me/")
+                    .removePrefix("@").trim('/')
+                if (handle.isNotBlank()) Prefs.channelUrl = "https://t.me/$handle"
+            }
         }
         // A palette the user chose from the emoji menu outranks the bot's default.
         if (!Prefs.themeLocked) {
@@ -82,7 +88,13 @@ object ApiClient {
         settings?.get("nav_bottom")?.toString()?.let { Prefs.navBottom = it }
         Prefs.verifyJoin = settings?.get("verify_join")?.toString()?.trim() != "0"
         settings?.get("bot_username")?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { Prefs.botUsername = it }
-        settings?.get("support_username")?.toString()?.trim()?.takeIf { it.isNotEmpty() && it != "-" }?.let { Prefs.support = it }
+        // Titles the admin writes himself; an empty value from the bot means "use the built-in text".
+        settings?.get("notice_title")?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { Prefs.noticeTitle = it }
+        settings?.get("notif_title")?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { Prefs.notifTitle = it }
+        // The ad switches in the bot panel were decoration until now: honour them here.
+        settings?.get("ad_enabled")?.toString()?.trim()?.let { Prefs.adEnabled = it != "0" }
+        settings?.get("notif_ad_enabled")?.toString()?.trim()?.let { Prefs.notifAdEnabled = it != "0" }
+        settings?.get("top_banner_enabled")?.toString()?.trim()?.let { Prefs.topBannerEnabled = it != "0" }
         root
     }
 
@@ -212,6 +224,16 @@ object ApiClient {
     fun reportAdClick(adId: Int, placement: String) {
         runCatching {
             post("/api/v1/ad/click", mapOf("ad_id" to adId, "placement" to placement, "device_id" to Prefs.deviceId))
+        }
+    }
+
+    /**
+     * Proves the notification-placement ad reached this phone. The bot counts distinct device ids
+     * from these calls, so an ad that was never displayed is never reported as sent.
+     */
+    fun reportAdSeen(adId: Int, placement: String) {
+        runCatching {
+            post("/api/v1/ad/seen", mapOf("ad_id" to adId, "placement" to placement, "device_id" to Prefs.deviceId))
         }
     }
 }
