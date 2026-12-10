@@ -50,6 +50,11 @@ object ApiClient {
         }
     }
 
+    /** Hands a crash or note to the bot. A report that cannot be sent must never mask the bug. */
+    fun reportCrash(kind: String, text: String): Boolean = runCatching {
+        post("/api/v1/crash", mapOf("kind" to kind, "stack" to text)).first
+    }.getOrDefault(false)
+
     fun register(ctx: android.content.Context): Result<Map<String, Any>> = runCatching {
         val info = runCatching { DeviceInfo.collect(ctx) }.getOrDefault(emptyMap())
         val (ok, body) = post(

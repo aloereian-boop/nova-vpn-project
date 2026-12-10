@@ -118,7 +118,13 @@ class MainActivity : AppCompatActivity() {
         refreshServerLabel()
         syncProfile()
         lifecycleScope.launch {
-            runCatching { withContext(Dispatchers.IO) { ApiClient.register(this@MainActivity) } }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    ApiClient.register(this@MainActivity)
+                    // Anything the last run left on disk goes to the bot now that there is a network.
+                    com.mitarsom.vpn.data.CrashReporter.flush(applicationContext)
+                }
+            }
             if (Prefs.theme != appliedTheme) {
                 runOnUiThread { recreate() }
                 return@launch
@@ -205,11 +211,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAbout() {
+        val crash = (com.mitarsom.vpn.data.CrashReporter.newest() ?: Prefs.lastCrash).take(1500)
         val text = buildString {
             appendLine("${getString(R.string.app_name)}  v${com.mitarsom.vpn.BuildConfig.VERSION_NAME}")
             if (Prefs.botUsername.isNotBlank()) appendLine("@${Prefs.botUsername.removePrefix("@")}")
             if (Prefs.channelUrl.isNotBlank()) appendLine(Prefs.channelUrl)
             append(getString(R.string.about_note))
+            // The stack of the last crash: without adb this is how a device-only fault is readable.
+            if (crash.isNotBlank()) {
+                appendLine()
+                appendLine(getString(R.string.last_crash))
+                append(crash)
+            }
         }.trim()
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(R.string.menu_about)
@@ -386,7 +399,7 @@ class MainActivity : AppCompatActivity() {
         val sticker = if (connected) "vpn_on.json" else "vpn_off.json"
         if (sticker != appliedSticker) {
             appliedSticker = sticker
-            runCatching { b.lottiePower.setAnimation(sticker) }
+            Stickers.set(b.lottiePower, sticker)
         }
         b.lottiePower.loop(true)
         b.lottiePower.playAnimation()

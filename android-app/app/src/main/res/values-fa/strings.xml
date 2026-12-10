@@ -68,6 +68,7 @@
     <string name="speed_cap_value">⚖️ سقف سرعت شما: %1$d کیلوبایت بر ثانیه</string>
     <string name="online_count_value">%1$d کاربر هم‌اکنون آنلاین</string>
     <string name="about_note">مصرف توسط هستهٔ VPN شمارش و برای ربات ارسال می‌شود.</string>
+    <string name="last_crash">آخرین خطای این گوشی:</string>
     <string name="check_status">بررسی وضعیت</string>
     <string name="checking">در حال بررسی…</string>
     <string name="check_done">بررسی تمام شد</string>

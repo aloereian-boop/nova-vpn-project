@@ -49,29 +49,70 @@ jobs:
           curl -L -o android-app/app/src/main/assets/geoip.dat https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat
           curl -L -o android-app/app/src/main/assets/geosite.dat https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat
 
+      - name: Prepare the release signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.AYANDE_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.AYANDE_STORE_PASS }}
+          KEY_ALIAS: ${{ secrets.AYANDE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.AYANDE_KEY_PASS }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "AYANDE_KEYSTORE_BASE64 is not set: the release APK will be unsigned."
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ayande-release.p12"
+          {
+            echo "AYANDE_KEYSTORE=$RUNNER_TEMP/ayande-release.p12"
+            echo "AYANDE_STORE_PASS=$STORE_PASS"
+            echo "AYANDE_KEY_ALIAS=$KEY_ALIAS"
+            echo "AYANDE_KEY_PASS=$KEY_PASS"
+          } >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        working-directory: android-app
+        run: gradle assembleRelease
+
       - name: Build debug APK
         working-directory: android-app
         run: gradle assembleDebug
 
-      - name: Upload APK
+      - name: Verify the release signature
+        run: |
+          APK=android-app/app/build/outputs/apk/release/app-release.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK" | head -5
+          python3 - "$APK" <<'PY'
+          import sys, zipfile, re
+          axml = zipfile.ZipFile(sys.argv[1]).read('AndroidManifest.xml')
+          # android:debuggable is only written when the manifest or build type sets it; a release
+          # build must not carry it, and a debug one always does.
+          print('debuggable flag present:', b'debuggable' in axml)
+          print('v1.3 marker in manifest:', bool(re.search(rb'1\.3\.\d', axml)))
+          PY
+
+      - name: Upload APKs as workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AyandeVPN-debug-apk
-          path: android-app/app/build/outputs/apk/debug/*.apk
+          name: AyandeVPN-apks
+          path: |
+            android-app/app/build/outputs/apk/release/app-release.apk
+            android-app/app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Publish APK as GitHub release
+      - name: Publish APKs as GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' android-app/app/build.gradle.kts)
-          APK=android-app/app/build/outputs/apk/debug/app-debug.apk
-          mv "$APK" "AyandeVPN-v${VER}-debug.apk"
-          if gh release view "v${VER}" >/dev/null 2>&1; then
-            gh release upload "v${VER}" "AyandeVPN-v${VER}-debug.apk" --clobber
-            gh release edit "v${VER}" --draft=false --latest
-          else
-            gh release create "v${VER}" "AyandeVPN-v${VER}-debug.apk" \
-              --title "Ayande VPN v${VER}" --latest \
-              --notes "نسخه v${VER} / build ${GITHUB_RUN_NUMBER}"
-          fi
+          cp android-app/app/build/outputs/apk/release/app-release.apk "AyandeVPN-v${VER}-release.apk"
+          cp android-app/app/build/outputs/apk/debug/app-debug.apk "AyandeVPN-v${VER}-debug.apk"
+          NOTES="نسخه v${VER} / build ${GITHUB_RUN_NUMBER}
 
+          - فایل \`-release\`: امضاشده با کلید منتشر، برای نصب روی گوشی (این را نصب کنید).
+          - فایل \`-debug\`: فقط برای تست سریع؛ پرچم debuggable دارد و گوشی‌ها بیشتر روی آن هشدار می‌دهند."
+          if gh release view "v${VER}" >/dev/null 2>&1; then
+            gh release upload "v${VER}" "AyandeVPN-v${VER}-release.apk" "AyandeVPN-v${VER}-debug.apk" --clobber
+            gh release edit "v${VER}" --draft=false --latest --notes "$NOTES"
+          else
+            gh release create "v${VER}" "AyandeVPN-v${VER}-release.apk" "AyandeVPN-v${VER}-debug.apk" \
+              --title "Ayande VPN v${VER}" --latest --notes "$NOTES"
+          fi

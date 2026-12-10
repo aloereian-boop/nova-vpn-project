@@ -24,7 +24,8 @@ from db import (
     ad_stats_summary, usage_summary,
     count_online, speed_cap_kbps, fairness_summary, online_window_s,
     add_notice, list_notices, latest_notice, notice_delivery, record_notice_push,
-)
+
+    list_crashes, crash_stats, clear_crashes,)
 from api import create_api_app, set_bot, channel_handle
 from fsm_store import SqliteStorage
 
@@ -721,6 +722,7 @@ def theme_label(key):
 def settings_menu():
     s = all_settings()
     fair = fairness_summary()
+    crashes = crash_stats()
     kb = [
         [InlineKeyboardButton(text=f"حجم پیش‌فرض: {s.get('default_quota_gb','5')} GB", callback_data="set:default_quota_gb")],
         [InlineKeyboardButton(text=f"نام اپ: {s.get('app_name','MITARSOM VPN')}", callback_data="set:app_name")],
@@ -738,6 +740,7 @@ def settings_menu():
         [InlineKeyboardButton(text=f"سقف هر کاربر: {kb_speed(fair['ceiling'])}", callback_data="set:max_speed_kbps"),
          InlineKeyboardButton(text=f"کف: {kb_speed(fair['floor'])}", callback_data="set:min_speed_kbps")],
         [InlineKeyboardButton(text=f"🟢 الان آنلاین: {fair['online']} · سهم هرکس: {kb_speed(fair['cap'])}", callback_data="fair:view")],
+        [InlineKeyboardButton(text=f"🐞 گزارش خرابی اپ: {crashes['total']}", callback_data="crash:view")],
         [InlineKeyboardButton(text=f"نگهداری: {s.get('maintenance','0')}", callback_data="set:maintenance")],
         [InlineKeyboardButton(text=f"زبان پیش‌فرض: {s.get('default_lang','fa')}", callback_data="set:default_lang")],
         [InlineKeyboardButton(text="⬅️ بازگشت", callback_data="m:main")],
@@ -803,6 +806,40 @@ async def set_value(msg: Message, state: FSMContext):
     set_setting(key, val)
     await state.clear()
     await msg.answer(f"✅ ذخیره شد / Saved: {key} = {val}", reply_markup=settings_menu())
+
+
+@router.callback_query(F.data == "crash:view")
+async def cb_crash_view(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    rows = list_crashes(8)
+    stats = crash_stats()
+    if not rows:
+        text = ("🐞 هنوز هیچ خرابی‌ای از گوشی‌ها به این پنل نرسیده.\n\n"
+                "از نسخهٔ ۱.۳.۵ به بعد هر بار که اپ وسط کار بسته شود، استک‌تریس همین‌جا می‌آید\n"
+                "و در بخش «درباره» خود اپ هم خوانده می‌شود.")
+    else:
+        head = [f"🐞 {stats['total']} گزارش از {stats['devices']} دستگاه · آخرین: {stats['last']}", ""]
+        for r in rows:
+            dev = (r.get("device_id") or "-")[-8:]
+            head.append(f"• {r.get('created_at','')} · v{r.get('version') or '?'} · {dev} · {r.get('kind','crash')}")
+            head.append("   " + (r.get("summary") or ""))
+            for line in (r.get("lines") or [])[:4]:
+                head.append("   " + line[:110])
+            head.append("")
+        text = "\n".join(head)
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🧹 پاک کردن", callback_data="crash:clear"),
+         InlineKeyboardButton(text="⬅️ بازگشت", callback_data="m:settings")],
+    ])
+    await cb.message.edit_text(text[:3800], reply_markup=kb)
+    await cb.answer()
+
+@router.callback_query(F.data == "crash:clear")
+async def cb_crash_clear(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    clear_crashes()
+    await cb.message.edit_text("🐞 گزارشی نیست.", reply_markup=settings_menu())
+    await cb.answer("Cleared")
 
 
 @router.callback_query(F.data == "fair:view")

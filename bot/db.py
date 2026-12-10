@@ -118,6 +118,14 @@ def init_db():
             updated_at TEXT,
             PRIMARY KEY (bot_id, chat_id, user_id, thread_id, connection_id, destiny)
         );
+        CREATE TABLE IF NOT EXISTS crash_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            device_id TEXT,
+            kind TEXT DEFAULT 'crash',  -- 'crash' = uncaught exception, 'note' = non-fatal problem
+            version TEXT DEFAULT '',
+            stack TEXT DEFAULT '',
+            created_at TEXT
+        );
         """)
         # defaults
         defaults = {
@@ -598,4 +606,51 @@ def record_notice_push(notice_id, sent, failed):
         con.execute("UPDATE notices SET tg_sent=?, tg_failed=? WHERE id=?",
                     (int(sent), int(failed), int(notice_id)))
         con.commit()
+
+
+def add_crash(device_id, stack, kind="crash", version=""):
+    """Stores one device report. Only the newest few per device are kept, so a boot loop of the
+    same crash cannot fill the database."""
+    stack = (stack or "").strip()[:6000]
+    if not stack:
+        return 0
+    with db() as con:
+        cur = con.execute("INSERT INTO crash_logs(device_id,kind,version,stack,created_at) VALUES(?,?,?,?,?)",
+                          (device_id or "", kind or "crash", version or "", stack, now_iso()))
+        con.execute("""DELETE FROM crash_logs WHERE id IN (
+                         SELECT id FROM crash_logs WHERE device_id=? ORDER BY id DESC LIMIT -1 OFFSET 20)""",
+                    (device_id or "",))
+        con.commit()
+        return cur.lastrowid
+
+
+def list_crashes(limit=10, device_id=None):
+    sql = "SELECT * FROM crash_logs"
+    args: list = [int(limit)]
+    if device_id:
+        sql += " WHERE device_id=?"
+        args = [device_id, int(limit)]
+    sql += " ORDER BY id DESC LIMIT ?"
+    with db() as con:
+        rows = [dict(r) for r in con.execute(sql, tuple(args)).fetchall()]
+    for r in rows:
+        head = (r.get("stack") or "").splitlines()
+        first = next((l for l in head if l.strip()), "")
+        r["summary"] = first.strip()[:120]
+        r["lines"] = [l.strip() for l in head[1:6] if l.strip()]
+    return rows
+
+
+def clear_crashes():
+    with db() as con:
+        con.execute("DELETE FROM crash_logs")
+        con.commit()
+
+
+def crash_stats():
+    with db() as con:
+        total = con.execute("SELECT COUNT(*) c FROM crash_logs").fetchone()["c"]
+        devices = con.execute("SELECT COUNT(DISTINCT device_id) c FROM crash_logs").fetchone()["c"]
+        last = con.execute("SELECT MAX(created_at) t FROM crash_logs").fetchone()["t"]
+    return {"total": total, "devices": devices, "last": last or ""}
 

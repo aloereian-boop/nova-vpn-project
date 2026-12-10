@@ -7,12 +7,17 @@ android {
     namespace = "com.mitarsom.vpn"
     compileSdk = 34
 
+    // The CI job decodes the signing key into AYANDE_KEYSTORE. Without it the release build stays
+    // unsigned rather than failing, so a checkout without the secrets can still build debug.
+    val keystorePath = System.getenv("AYANDE_KEYSTORE") ?: ""
+    val releaseKeyReady = keystorePath.isNotBlank() && File(keystorePath).exists()
+
     defaultConfig {
         applicationId = "com.mitarsom.vpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 18
-        versionName = "1.3.4"
+        versionCode = 19
+        versionName = "1.3.5"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -23,9 +28,25 @@ android {
         buildConfigField("String", "API_SECRET", "\"\"")
     }
 
+    signingConfigs {
+        if (releaseKeyReady) {
+            create("ayande") {
+                storeType = "PKCS12"
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("AYANDE_STORE_PASS")
+                keyAlias = System.getenv("AYANDE_KEY_ALIAS") ?: "ayande"
+                keyPassword = System.getenv("AYANDE_KEY_PASS")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            // Minify stays off: libv2ray is a gomobile archive whose Java bindings are reached from
+            // native code, and R8 renaming those classes breaks the core at runtime.
             isMinifyEnabled = false
+            isDebuggable = false
+            if (releaseKeyReady) signingConfig = signingConfigs.getByName("ayande")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         debug {

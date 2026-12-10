@@ -12,6 +12,7 @@ from db import (
     ad_stats_summary, usage_summary,
     count_online, touch_device, speed_cap_kbps, merge_identity,
     latest_notice, is_notice_seen, mark_notice_seen, notice_delivery, fairness_summary,
+    add_crash, list_crashes, crash_stats,
 )
 
 API_SECRET = os.environ.get("API_SECRET", "change-me-secret")
@@ -182,6 +183,29 @@ async def heartbeat(request):
     online = count_online()
     return ok({"online_peers": online, "speed_cap_kbps": speed_cap_kbps(online)})
 
+async def report_crash(request):
+    """Takes a device crash report. The sender is a process that already died, so nothing here
+    raises and nothing here is retried: one POST, one row."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    device_id = (body.get("device_id") or request.headers.get("X-Device-Id", "")).strip()
+    stack = (body.get("stack") or "").strip()
+    if not stack:
+        return err("stack required")
+    cid = add_crash(device_id, stack, body.get("kind") or "crash", str(body.get("version") or "").strip())
+    return ok({"crash_id": cid})
+
+
+async def admin_crashes(request):
+    if not check_secret(request):
+        return err("unauthorized", 401)
+    limit = int(request.query.get("limit", "10"))
+    device_id = request.query.get("device_id", "") or None
+    return ok({"crashes": list_crashes(limit, device_id), "stats": crash_stats()})
+
+
 async def get_ad(request):
     placement = request.query.get("placement", "top")
     device_id = request.headers.get("X-Device-Id", "")
@@ -273,6 +297,7 @@ async def admin_stats(request):
         "servers": len(list_servers(active_only=False)),
         "fairness": fairness_summary(),
         "notice": {"id": notice["id"], **notice_delivery(notice["id"])} if notice else None,
+        "crashes": crash_stats(),
     })
 
 async def admin_list_users(request):
@@ -290,6 +315,7 @@ def create_api_app():
     app.router.add_get("/api/v1/profile", get_profile)
     app.router.add_post("/api/v1/usage", report_usage)
     app.router.add_post("/api/v1/heartbeat", heartbeat)
+    app.router.add_post("/api/v1/crash", report_crash)
     app.router.add_get("/api/v1/ad", get_ad)
     app.router.add_post("/api/v1/ad/click", ad_click)
     app.router.add_get("/api/v1/channel/status", channel_status)
@@ -297,4 +323,5 @@ def create_api_app():
     app.router.add_post("/api/v1/notice/ack", ack_notice)
     app.router.add_get("/api/v1/admin/stats", admin_stats)
     app.router.add_get("/api/v1/admin/users", admin_list_users)
+    app.router.add_get("/api/v1/admin/crashes", admin_crashes)
     return app

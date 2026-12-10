@@ -70,6 +70,11 @@ object Prefs {
         get() = sp.getString("api_base_url", "") ?: ""
         set(v) = sp.edit().putString("api_base_url", v).apply()
 
+    /** Newest uncaught exception on this device, readable from the about screen. */
+    var lastCrash: String
+        get() = sp.getString("last_crash", "") ?: ""
+        set(v) = sp.edit().putString("last_crash", v).apply()
+
     var channelUrl: String
         get() = sp.getString("channel_url", "") ?: ""
         set(v) = sp.edit().putString("channel_url", v).apply()

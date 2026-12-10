@@ -50,7 +50,7 @@ object ThemePicker {
             fun bind(name: String, onPick: (String) -> Unit) {
                 val ctx = item.root.context
                 item.themeLabel.text = Theming.label(name)
-                item.themeEmoji.setAnimation(Theming.EMOJI[name] ?: "sticker.json")
+                Stickers.set(item.themeEmoji, Theming.EMOJI[name] ?: "sticker.json")
                 item.themeEmoji.loop(true)
                 item.themeEmoji.playAnimation()
                 val active = Prefs.theme.equals(name, ignoreCase = true)

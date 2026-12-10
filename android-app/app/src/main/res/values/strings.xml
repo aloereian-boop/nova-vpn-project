@@ -68,6 +68,7 @@
     <string name="speed_cap_value">⚖️ Your speed limit: %1$d KB/s</string>
     <string name="online_count_value">%1$d users online now</string>
     <string name="about_note">Traffic is counted by the core and reported to the bot.</string>
+    <string name="last_crash">Last crash on this device:</string>
     <string name="check_status">Check status</string>
     <string name="checking">Checking…</string>
     <string name="check_done">Check finished</string>
