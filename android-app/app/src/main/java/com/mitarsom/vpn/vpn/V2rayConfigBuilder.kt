@@ -28,7 +28,6 @@ object V2rayConfigBuilder {
         val add = obj.str("add")
         val port = obj.str("port").toIntOrNull() ?: 443
         val id = obj.str("id")
-        val aid = obj.str("aid").toIntOrNull() ?: 0
         val net = obj.str("net").ifBlank { "tcp" }
         val type = obj.str("type").ifBlank { "none" }
         val host = obj.str("host")
@@ -37,22 +36,16 @@ object V2rayConfigBuilder {
         val sni = obj.str("sni").ifBlank { host.ifBlank { add } }
         val sec = obj.str("scy").ifBlank { "auto" }
 
-        val vnext = JsonObject().apply {
-            addProperty("address", add)
-            addProperty("port", port)
-            add("users", JsonArray().apply {
-                add(JsonObject().apply {
-                    addProperty("id", id)
-                    addProperty("alterId", aid)
-                    addProperty("security", sec)
-                    addProperty("level", 8)
-                })
-            })
-        }
         val outbound = JsonObject().apply {
             addProperty("tag", "proxy")
             addProperty("protocol", "vmess")
-            add("settings", JsonObject().apply { add("vnext", JsonArray().apply { add(vnext) }) })
+            add("settings", JsonObject().apply {
+                addProperty("address", add)
+                addProperty("port", port)
+                addProperty("id", id)
+                addProperty("security", sec)
+                addProperty("level", 8)
+            })
             add("streamSettings", streamSettings(net, type, host, path, tls, sni, null))
             add("mux", JsonObject().apply { addProperty("enabled", false) })
         }
@@ -78,21 +71,17 @@ object V2rayConfigBuilder {
         val path = params["path"] ?: "/"
         val alpn = params["alpn"] ?: ""
 
-        val user = JsonObject().apply {
-            addProperty("id", uuid)
-            addProperty("encryption", params["encryption"] ?: "none")
-            addProperty("level", 8)
-            if (flow.isNotBlank()) addProperty("flow", flow)
-        }
-        val vnext = JsonObject().apply {
-            addProperty("address", address)
-            addProperty("port", port)
-            add("users", JsonArray().apply { add(user) })
-        }
         val outbound = JsonObject().apply {
             addProperty("tag", "proxy")
             addProperty("protocol", "vless")
-            add("settings", JsonObject().apply { add("vnext", JsonArray().apply { add(vnext) }) })
+            add("settings", JsonObject().apply {
+                addProperty("address", address)
+                addProperty("port", port)
+                addProperty("id", uuid)
+                addProperty("encryption", params["encryption"] ?: "none")
+                addProperty("level", 8)
+                if (flow.isNotBlank()) addProperty("flow", flow)
+            })
             add("streamSettings", streamSettings(net, headerType, host, path, security, sni, alpn, fp, pbk, sid, spx))
             add("mux", JsonObject().apply { addProperty("enabled", false) })
         }
@@ -114,16 +103,15 @@ object V2rayConfigBuilder {
         val alpn = params["alpn"] ?: ""
         val fp = params["fp"] ?: ""
 
-        val server = JsonObject().apply {
-            addProperty("address", address)
-            addProperty("port", port)
-            addProperty("password", password)
-            addProperty("level", 8)
-        }
         val outbound = JsonObject().apply {
             addProperty("tag", "proxy")
             addProperty("protocol", "trojan")
-            add("settings", JsonObject().apply { add("servers", JsonArray().apply { add(server) }) })
+            add("settings", JsonObject().apply {
+                addProperty("address", address)
+                addProperty("port", port)
+                addProperty("password", password)
+                addProperty("level", 8)
+            })
             add("streamSettings", streamSettings(net, headerType, host, path, security, sni, alpn, fp, null, null, null))
             add("mux", JsonObject().apply { addProperty("enabled", false) })
         }
@@ -159,17 +147,16 @@ object V2rayConfigBuilder {
             host = hostPort.substringBeforeLast(":")
             port = hostPort.substringAfterLast(":").toIntOrNull() ?: 443
         }
-        val server = JsonObject().apply {
-            addProperty("address", host)
-            addProperty("port", port)
-            addProperty("method", method)
-            addProperty("password", password)
-            addProperty("level", 8)
-        }
         val outbound = JsonObject().apply {
             addProperty("tag", "proxy")
             addProperty("protocol", "shadowsocks")
-            add("settings", JsonObject().apply { add("servers", JsonArray().apply { add(server) }) })
+            add("settings", JsonObject().apply {
+                addProperty("address", host)
+                addProperty("port", port)
+                addProperty("method", method)
+                addProperty("password", password)
+                addProperty("level", 8)
+            })
             add("streamSettings", JsonObject().apply { addProperty("network", "tcp") })
             add("mux", JsonObject().apply { addProperty("enabled", false) })
         }
