@@ -105,16 +105,19 @@ class TrafficRelay(
          * straight away.
          */
         fun open(tun: ParcelFileDescriptor, limitBytesPerSec: () -> Long): TrafficRelay? = runCatching {
-            val socks = arrayOf(FileDescriptor(), FileDescriptor())
+            // Os.socketpair fills the two descriptors it is handed; ParcelFileDescriptor.createSocketPair
+            // would be tidier but it is @hide (and hardcodes SOCK_STREAM).
+            val coreFd = FileDescriptor()
+            val relayFd = FileDescriptor()
             Os.socketpair(
                 OsConstants.AF_UNIX,
                 OsConstants.SOCK_SEQPACKET or OsConstants.SOCK_CLOEXEC,
                 0,
-                socks,
-                0
+                coreFd,
+                relayFd
             )
-            val coreSide = ParcelFileDescriptor(socks[0])
-            val relaySide = ParcelFileDescriptor(socks[1])
+            val coreSide = ParcelFileDescriptor(coreFd)
+            val relaySide = ParcelFileDescriptor(relayFd)
             runCatching {
                 Os.setsockoptInt(relaySide.fileDescriptor, OsConstants.SOL_SOCKET, OsConstants.SO_RCVBUF, SOCKET_BUFFER)
                 Os.setsockoptInt(relaySide.fileDescriptor, OsConstants.SOL_SOCKET, OsConstants.SO_SNDBUF, SOCKET_BUFFER)
