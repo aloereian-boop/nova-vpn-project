@@ -210,6 +210,21 @@ object V2rayConfigBuilder {
             })
         })
         root.add("inbounds", JsonArray().apply {
+            // The core reads the TUN descriptor from the xray.tun.fd env var that startLoop sets,
+            // but only while building a "tun" inbound. With socks alone the core reports running
+            // while nothing ever drains the TUN, so the VPN connects and passes no traffic.
+            add(JsonObject().apply {
+                addProperty("tag", "tun")
+                addProperty("protocol", "tun")
+                add("settings", JsonObject().apply {
+                    addProperty("mtu", 1500)
+                    addProperty("userLevel", 0)
+                })
+                add("sniffing", JsonObject().apply {
+                    addProperty("enabled", true)
+                    add("destOverride", JsonArray().apply { add("http"); add("tls"); add("quic") })
+                })
+            })
             add(JsonObject().apply {
                 addProperty("tag", "socks")
                 addProperty("port", 10808)

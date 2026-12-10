@@ -27,7 +27,7 @@ jobs:
       - name: Download libv2ray
         run: |
           mkdir -p android-app/app/libs
-          curl -L -o android-app/app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.6.27/libv2ray.aar
+          curl -L -o android-app/app/libs/libv2ray.aar https://github.com/patterniha/AndroidLibXrayLite/releases/download/v26.12.8/libv2ray.aar
 
       - name: Download geo assets
         run: |
