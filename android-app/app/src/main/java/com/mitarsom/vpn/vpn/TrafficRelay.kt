@@ -116,8 +116,12 @@ class TrafficRelay(
                 coreFd,
                 relayFd
             )
-            val coreSide = ParcelFileDescriptor(coreFd)
-            val relaySide = ParcelFileDescriptor(relayFd)
+            val coreSide = ParcelFileDescriptor.dup(coreFd)
+            val relaySide = ParcelFileDescriptor.dup(relayFd)
+            // dup() is the only public way in: the ParcelFileDescriptor(FileDescriptor) constructor is
+            // @hide. The dups share each socket with the originals, so those are closed right away.
+            runCatching { Os.close(coreFd) }
+            runCatching { Os.close(relayFd) }
             runCatching {
                 Os.setsockoptInt(relaySide.fileDescriptor, OsConstants.SOL_SOCKET, OsConstants.SO_RCVBUF, SOCKET_BUFFER)
                 Os.setsockoptInt(relaySide.fileDescriptor, OsConstants.SOL_SOCKET, OsConstants.SO_SNDBUF, SOCKET_BUFFER)
