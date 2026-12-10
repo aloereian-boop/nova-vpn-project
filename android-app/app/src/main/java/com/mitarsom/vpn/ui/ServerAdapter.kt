@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.mitarsom.vpn.R
 import com.mitarsom.vpn.data.ServerItem
+import com.mitarsom.vpn.data.Theming
 
 class ServerAdapter(
     val items: List<ServerItem>,

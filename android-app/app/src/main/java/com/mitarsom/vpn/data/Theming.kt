@@ -73,8 +73,9 @@ object Theming {
     }
 
     /**
-     * Tints the status and navigation bars with the palette's own background so the system row at
-     * the bottom does not sit in a different colour from the screen above it.
+     * Tints the status and navigation bars with the palette's own background. Android paints a
+     * translucent scrim over both unless contrast enforcement is switched off, and that scrim is
+     * what made the top and bottom of every screen a different colour from the app's gradient.
      */
     fun paintBars(activity: Activity) {
         val window = activity.window

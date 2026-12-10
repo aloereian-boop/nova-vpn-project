@@ -3,8 +3,7 @@ package com.mitarsom.vpn.vpn
 import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.system.OsConstants
-import java.io.InputStream
-import java.io.OutputStream
+import java.io.FileDescriptor
 
 /**
  * Shapes throughput by sitting between the OS tunnel and the core.
@@ -36,8 +35,8 @@ class TrafficRelay(
         alive = true
         // Two directions, two threads: a blocked write in one must never stall the other.
         threads = listOf(
-            thread("ayande-relay-up") { pump(tun.inputStream, relaySide.outputStream) },
-            thread("ayande-relay-down") { pump(relaySide.inputStream, tun.outputStream) }
+            thread("ayande-relay-up") { pump(tun.fileDescriptor, relaySide.fileDescriptor) },
+            thread("ayande-relay-down") { pump(relaySide.fileDescriptor, tun.fileDescriptor) }
         )
     }
 
@@ -45,6 +44,7 @@ class TrafficRelay(
         alive = false
         threads.forEach { runCatching { it.interrupt() } }
         threads = emptyList()
+        // Closing is what actually frees the blocked Os.read calls.
         runCatching { relaySide.close() }
         runCatching { coreSide.close() }
     }
@@ -55,17 +55,18 @@ class TrafficRelay(
         start()
     }
 
-    private fun pump(from: InputStream, to: OutputStream) {
+    private fun pump(from: FileDescriptor, to: FileDescriptor) {
         val buffer = ByteArray(MAX_PACKET)
         var tokens = 0L
         var mark = System.nanoTime()
         while (alive) {
             val n = try {
-                from.read(buffer)
+                Os.read(from, buffer, 0, buffer.size)
             } catch (_: Throwable) {
                 return
             }
-            if (n <= 0) continue
+            if (n == 0) return
+            if (n < 0) continue
             val rate = limitBytesPerSec()
             if (rate > 0) {
                 val now = System.nanoTime()
@@ -84,16 +85,19 @@ class TrafficRelay(
                     tokens -= n
                 }
             }
-            try {
-                to.write(buffer, 0, n)
+            val written = try {
+                Os.write(to, buffer, 0, n)
             } catch (_: Throwable) {
                 return
             }
+            // A datagram socket never writes half a packet, so anything else means the pair is gone.
+            if (written != n) return
         }
     }
 
     companion object {
         private const val MAX_PACKET = 65536
+        private const val SOCKET_BUFFER = 2 * 1024 * 1024
 
         /**
          * Opens the pair and hands back the relay plus the core-side fd to give to the core.
@@ -101,9 +105,12 @@ class TrafficRelay(
          * straight away.
          */
         fun open(tun: ParcelFileDescriptor, limitBytesPerSec: () -> Long): TrafficRelay? = runCatching {
-            val socks = Os.socketpair(
+            val socks = arrayOf(FileDescriptor(), FileDescriptor())
+            Os.socketpair(
                 OsConstants.AF_UNIX,
                 OsConstants.SOCK_SEQPACKET or OsConstants.SOCK_CLOEXEC,
+                0,
+                socks,
                 0
             )
             val coreSide = ParcelFileDescriptor(socks[0])
@@ -114,7 +121,5 @@ class TrafficRelay(
             }
             TrafficRelay(tun, relaySide, coreSide, limitBytesPerSec)
         }.getOrNull()
-
-        private const val SOCKET_BUFFER = 2 * 1024 * 1024
     }
 }

@@ -374,11 +374,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Android paints a translucent scrim over the navigation bar (and, with a translucent status
-     * bar, over that one too) unless contrast enforcement is turned off. That scrim is what made the
-     * top and bottom of the screen a different colour from the app's own gradient.
-     */
     @SuppressLint("SetTextI18n")
     private fun renderState() {
         b.tvStatus.text = getString(if (connected) R.string.connected else R.string.disconnected)
@@ -490,12 +485,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onStats(up: Long, down: Long) {
-        if (down > lastDownTotal) downSpeed = down - lastDownTotal
-        if (up > lastUpTotal) upSpeed = up - lastUpTotal
+        // One-second samples of a bursty tunnel read as pure jitter, so the label follows a light
+        // average of the last few instead of snapping to every spike and drop.
+        if (down > lastDownTotal) downSpeed = blend(downSpeed, down - lastDownTotal)
+        if (up > lastUpTotal) upSpeed = blend(upSpeed, up - lastUpTotal)
         lastDownTotal = down
         lastUpTotal = up
         renderSpeeds()
     }
+
+    private fun blend(prev: Long, sample: Long): Long = if (sample <= 0L) prev else (prev + sample * 3) / 4
 
     private fun renderSpeeds() {
         b.tvDownloadSpeed.text = "↓ " + fmtBytes(downSpeed) + "/s"
@@ -550,8 +549,8 @@ class MainActivity : AppCompatActivity() {
                     r.onSuccess {
                         pendingProfile = it
                         // The tunnel reads the cap at connect time, so a fresh value has to land
-                        // here too and not only inside flushUsage.
-                        if (it.speed_cap_kbps > 0) Prefs.speedCapKbps = it.speed_cap_kbps
+                        // here too and not only inside flushUsage. 0 clears it: fairness is off.
+                        Prefs.speedCapKbps = it.speed_cap_kbps
                     }
                 }
         }

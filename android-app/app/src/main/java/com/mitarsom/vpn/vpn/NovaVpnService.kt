@@ -127,7 +127,7 @@ class NovaVpnService : VpnService() {
             vpnInterface = builder.establish()
             val tunPfd = vpnInterface
             val fd = tunPfd?.fd ?: -1
-            if (fd < 0) {
+            if (tunPfd == null || fd < 0) {
                 sendStatus(false, "error:tun_failed")
                 return
             }
@@ -242,8 +242,9 @@ class NovaVpnService : VpnService() {
         pendingUp = 0L
         pendingDown = 0L
         // A cap the admin raises or lowers while the tunnel is up takes effect on the next packet:
-        // the relay reads this value every time it refills its token bucket.
-        if (profile.speed_cap_kbps > 0) Prefs.speedCapKbps = profile.speed_cap_kbps
+        // the relay reads this value every time it refills its token bucket. A 0 is a real answer
+        // too (fairness switched off), so it is stored rather than ignored.
+        Prefs.speedCapKbps = profile.speed_cap_kbps
         return true
     }
 

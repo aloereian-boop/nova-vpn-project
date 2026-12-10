@@ -10,6 +10,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.mitarsom.vpn.R
 import com.mitarsom.vpn.data.ApiClient
+import com.mitarsom.vpn.data.Links
 import com.mitarsom.vpn.data.Notice
 import com.mitarsom.vpn.data.Prefs
 
