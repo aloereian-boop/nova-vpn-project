@@ -40,4 +40,20 @@
             android:textSize="12sp" />
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/tvPing"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/bg_pill_accent"
+        android:minWidth="58dp"
+        android:gravity="center"
+        android:paddingHorizontal="9dp"
+        android:paddingVertical="5dp"
+        android:text="@string/ping_pending"
+        android:textColor="?attr/appAccent"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
 </LinearLayout>

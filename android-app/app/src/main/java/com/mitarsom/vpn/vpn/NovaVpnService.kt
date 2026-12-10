@@ -12,6 +12,7 @@ import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
 import com.mitarsom.vpn.R
 import com.mitarsom.vpn.data.ApiClient
+import com.mitarsom.vpn.data.Prefs
 import com.mitarsom.vpn.ui.MainActivity
 import com.mitarsom.vpn.ui.Notices
 import go.Seq
@@ -28,8 +29,15 @@ class NovaVpnService : VpnService() {
     private var statsThread: Thread? = null
     private var sessionUp = 0L
     private var sessionDown = 0L
-    private var reportedUp = 0L
-    private var reportedDown = 0L
+    private var pendingUp = 0L
+    private var pendingDown = 0L
+    private var relay: TrafficRelay? = null
+
+    private fun stopRelay() {
+        val current = relay ?: return
+        relay = null
+        runCatching { current.stop() }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -94,8 +102,8 @@ class NovaVpnService : VpnService() {
         stopTunnel(silent = true)
         sessionUp = 0L
         sessionDown = 0L
-        reportedUp = 0L
-        reportedDown = 0L
+        pendingUp = 0L
+        pendingDown = 0L
         try {
             if (!initCoreEnvSafe()) {
                 sendStatus(false, "error:core env init failed: ${lastInitError ?: "unknown"} (geoAssets=${if (geoAssetsOk) "ok" else "missing"})")
@@ -117,7 +125,8 @@ class NovaVpnService : VpnService() {
             } catch (_: Throwable) {}
 
             vpnInterface = builder.establish()
-            val fd = vpnInterface?.fd ?: -1
+            val tunPfd = vpnInterface
+            val fd = tunPfd?.fd ?: -1
             if (fd < 0) {
                 sendStatus(false, "error:tun_failed")
                 return
@@ -130,12 +139,24 @@ class NovaVpnService : VpnService() {
             })
             coreController = controller
 
+            // With a cap configured the core is given one end of a socketpair and the relay shapes
+            // the packets; with no cap the real tunnel fd goes straight to the core, as before.
+            var fdForCore = fd
+            if (Prefs.speedCapKbps > 0) {
+                val opened = TrafficRelay.open(tunPfd) { Prefs.speedCapKbps * 1024L }
+                if (opened != null) {
+                    relay = opened
+                    fdForCore = opened.coreFd
+                    opened.start()
+                }
+            }
+
             var coreError: String? = null
             // Second attempt drops routing rules: geodata-backed rules are the usual reason a
             // startLoop is rejected inside the core, and a direct tunnel is better than none.
             for (config in listOf(fullConfig, V2rayConfigBuilder.withoutGeoRules(fullConfig))) {
                 try {
-                    controller.startLoop(config, fd)
+                    controller.startLoop(config, fdForCore)
                     coreError = null
                     break
                 } catch (t: Throwable) {
@@ -144,6 +165,7 @@ class NovaVpnService : VpnService() {
                 }
             }
             if (coreError != null) {
+                stopRelay()
                 val friendly = if (coreError.contains("prohibited"))
                     "\u0627\u06cc\u0646 \u0644\u06cc\u0646\u06a9 VLESS \u0628\u062f\u0648\u0646 TLS \u0627\u0633\u062a \u0648 Xray \u0622\u0646 \u0631\u0627 \u0631\u062f \u0645\u06cc\u200c\u06a9\u0646\u062f. \u0633\u0631\u0648\u0631 \u062f\u06cc\u06af\u0631\u06cc \u0627\u0646\u062a\u062e\u0627\u0628 \u06a9\u0646\u06cc\u062f \u06cc\u0627 \u0644\u06cc\u0646\u06a9 \u0631\u0627 \u0628\u0627 security=tls \u0627\u0636\u0627\u0641\u0647 \u06a9\u0646\u06cc\u062f.\n\n$coreError"
                 else coreError
@@ -180,14 +202,22 @@ class NovaVpnService : VpnService() {
                 try {
                     val controller = coreController
                     if (controller != null && controller.isRunning) {
+                        // Each poll yields bytes transferred since the previous one, so the
+                        // session totals have to be accumulated here rather than read back.
                         val (up, down) = parseTraffic(controller.queryAllOutboundTrafficStats())
-                        sessionUp = up
-                        sessionDown = down
-                        sendStats(up, down)
+                        if (up > 0 || down > 0) {
+                            sessionUp += up
+                            sessionDown += down
+                            pendingUp += up
+                            pendingDown += down
+                        }
+                        sendStats(sessionUp, sessionDown)
                         val now = System.currentTimeMillis()
                         if (now >= nextReport) {
                             nextReport = now + REPORT_INTERVAL_MS
-                            Thread { flushUsage(up, down) }.start()
+                            // An idle tunnel still has to be seen: the bot counts online users from
+                            // these pings, and the fairness cap is derived from that count.
+                            Thread { if (!flushUsage()) ApiClient.heartbeat() }.start()
                         }
                         // Connected is the one moment the OS will not freeze us: poll broadcasts now.
                         if (now >= nextNotice) {
@@ -201,17 +231,20 @@ class NovaVpnService : VpnService() {
         }.also { it.isDaemon = true; it.start() }
     }
 
-    /** The bot treats /api/v1/usage as an increment, so only advance the baseline once it lands. */
+    /** The bot treats /api/v1/usage as an increment, so only clear the backlog once it lands. */
     @Synchronized
-    private fun flushUsage(totalUp: Long, totalDown: Long) {
-        val up = (totalUp - reportedUp).coerceAtLeast(0L)
-        val down = (totalDown - reportedDown).coerceAtLeast(0L)
-        if (up == 0L && down == 0L) return
-        val sent = runCatching { ApiClient.reportUsage(up, down).isSuccess }.getOrDefault(false)
-        if (sent) {
-            reportedUp = totalUp
-            reportedDown = totalDown
-        }
+    private fun flushUsage(): Boolean {
+        if (pendingUp == 0L && pendingDown == 0L) return false
+        val up = pendingUp
+        val down = pendingDown
+        val profile = runCatching { ApiClient.reportUsage(up, down).getOrNull() }.getOrNull()
+            ?: return false
+        pendingUp = 0L
+        pendingDown = 0L
+        // A cap the admin raises or lowers while the tunnel is up takes effect on the next packet:
+        // the relay reads this value every time it refills its token bucket.
+        if (profile.speed_cap_kbps > 0) Prefs.speedCapKbps = profile.speed_cap_kbps
+        return true
     }
 
     private fun stopStatsLoop() {
@@ -220,60 +253,44 @@ class NovaVpnService : VpnService() {
     }
 
     /**
-     * Xray emits stats as a flat map ("outbound>>>proxy>>>traffic>>>uplink": 123) or as nested
-     * objects, and the shape varies between core builds, so only the leaf key is trusted.
+     * QueryAllOutboundTrafficStats emits plain text, not JSON: one "tag,direction,value;" row per
+     * counter, where the core's Counter.Set(0) already zeroed the value after reading it. Feeding
+     * this to Gson used to yield (0,0) forever, which froze the speed labels and the quota.
      */
-    private fun parseTraffic(json: String?): Pair<Long, Long> {
-        if (json.isNullOrBlank()) return 0L to 0L
+    private fun parseTraffic(payload: String?): Pair<Long, Long> {
+        if (payload.isNullOrBlank()) return 0L to 0L
         var up = 0L
         var down = 0L
-        fun walk(node: com.google.gson.JsonElement, path: String) {
-            when {
-                node.isJsonObject -> node.asJsonObject.entrySet().forEach {
-                    walk(it.value, if (path.isEmpty()) it.key else "$path>${it.key}")
-                }
-                node.isJsonArray -> node.asJsonArray.forEach { walk(it, path) }
-                else -> {
-                    val p = path.lowercase()
-                    if (p.contains("inbound")) return
-                    val number = (node as? com.google.gson.JsonPrimitive)?.numberOrNull() ?: return
-                    when (p.substringAfterLast('>').substringAfterLast('.').trim('"', ' ')) {
-                        "uplink", "up" -> up += number.toLong()
-                        "downlink", "down" -> down += number.toLong()
-                    }
-                }
+        for (row in payload.split(';')) {
+            val f = row.split(',', limit = 3)
+            if (f.size != 3) continue
+            val tag = f[0].trim()
+            if (tag.isEmpty() || tag == "block") continue
+            val value = f[2].trim().toLongOrNull() ?: continue
+            if (value <= 0) continue
+            when (f[1].trim().lowercase()) {
+                "uplink", "up" -> up += value
+                "downlink", "down" -> down += value
             }
-        }
-        try {
-            walk(com.google.gson.JsonParser.parseString(json), "")
-        } catch (_: Throwable) {
-            up = Regex("\"[^\"]*uplink\"\\s*:\\s*\"?(\\d+)", RegexOption.IGNORE_CASE).findAll(json)
-                .sumOf { it.groupValues[1].toLongOrNull() ?: 0L }
-            down = Regex("\"[^\"]*downlink\"\\s*:\\s*\"?(\\d+)", RegexOption.IGNORE_CASE).findAll(json)
-                .sumOf { it.groupValues[1].toLongOrNull() ?: 0L }
         }
         return up to down
     }
 
-    private fun com.google.gson.JsonPrimitive.numberOrNull(): Number? = runCatching {
-        if (isNumber) asDouble else if (isString) toString().trim('"').toDouble() else null
-    }.getOrNull()
-
     private fun stopTunnel(silent: Boolean = false) {
-        val pendingUp = sessionUp
-        val pendingDown = sessionDown
         running.set(false)
         stopStatsLoop()
         try { coreController?.stopLoop() } catch (_: Throwable) {}
         coreController = null
+        // The relay owns the socketpair ends, so it has to be torn down after the core let go.
+        stopRelay()
         try { vpnInterface?.close() } catch (_: Throwable) {}
         vpnInterface = null
         // startTunnel's reconnect path is off-main, so it flushes inline and startTunnel can then
         // safely zero the baselines; only a main-thread teardown has to hand the POST elsewhere.
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            Thread { flushUsage(pendingUp, pendingDown) }.start()
+            Thread { flushUsage() }.start()
         } else {
-            flushUsage(pendingUp, pendingDown)
+            flushUsage()
         }
         if (!silent) sendStatus(false, "disconnected")
     }

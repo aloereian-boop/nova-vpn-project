@@ -7,5 +7,23 @@
         <item name="android:windowBackground">@drawable/bg_main</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="fontFamily">sans-serif</item>
+        <item name="alertDialogTheme">@style/Dialog.NovaVPN</item>
+        <item name="materialAlertDialogTheme">@style/Dialog.NovaVPN</item>
+    </style>
+
+    <!-- Every dialog (menu, themes, usage, about, API) is a palette card rather than a grey box. -->
+    <style name="Dialog.NovaVPN" parent="Theme.Material3.Dark.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_dialog</item>
+        <item name="colorPrimary">?attr/appAccent</item>
+        <item name="android:textColorPrimary">?attr/appText</item>
+        <item name="android:textColorSecondary">?attr/appTextMuted</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Dialog.NovaVPN.Button</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Dialog.NovaVPN.Button</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Dialog.NovaVPN.Button</item>
+    </style>
+
+    <style name="Dialog.NovaVPN.Button" parent="Widget.Material3.Button.TextButton.Dialog">
+        <item name="android:textColor">?attr/appAccent</item>
+        <item name="rippleColor">?attr/appPillFill</item>
     </style>
 </resources>

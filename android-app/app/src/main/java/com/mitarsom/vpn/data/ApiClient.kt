@@ -54,7 +54,12 @@ object ApiClient {
         val info = runCatching { DeviceInfo.collect(ctx) }.getOrDefault(emptyMap())
         val (ok, body) = post(
             "/api/v1/register",
-            mapOf("device_id" to Prefs.deviceId, "lang" to Prefs.lang, "device" to info)
+            mapOf(
+                "device_id" to Prefs.deviceId,
+                "legacy_device_id" to Prefs.legacyDeviceId,
+                "lang" to Prefs.lang,
+                "device" to info
+            )
         )
         if (!ok) throw RuntimeException("register failed: $body")
         val type = object : TypeToken<Map<String, Any>>() {}.type
@@ -64,7 +69,10 @@ object ApiClient {
             null, "", "-" -> Unit
             else -> Prefs.channelUrl = if (channel.contains("/")) channel else "https://t.me/$channel"
         }
-        settings?.get("app_theme")?.toString()?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { Prefs.theme = it }
+        // A palette the user chose from the emoji menu outranks the bot's default.
+        if (!Prefs.themeLocked) {
+            settings?.get("app_theme")?.toString()?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { Prefs.theme = it }
+        }
         settings?.get("nav_top")?.toString()?.let { Prefs.navTop = it }
         settings?.get("nav_bottom")?.toString()?.let { Prefs.navBottom = it }
         Prefs.verifyJoin = settings?.get("verify_join")?.toString()?.trim() != "0"
@@ -97,7 +105,9 @@ object ApiClient {
         val d = root["data"] as? Map<*, *> ?: return@runCatching null
         val id = (d["id"] as? Number)?.toInt() ?: 0
         val text = d["text"]?.toString() ?: ""
-        if (id <= 0 || text.isBlank() || d["seen"] as? Boolean == true) return@runCatching null
+        // The server-side "seen" flag is only delivery telemetry. Gating on it used to swallow a
+        // broadcast forever whenever the ack landed without the notification actually displaying.
+        if (id <= 0 || text.isBlank()) return@runCatching null
         Notice(id, text, d["url"]?.toString() ?: "")
     }
 
@@ -125,20 +135,35 @@ object ApiClient {
         }
     }
 
+    /** The bot puts the fairness figures next to the user row; older bots omit them and that is fine. */
+    private fun caps(data: Map<*, *>, user: Map<*, *>): Pair<Int, Int> {
+        val cap = ((data["speed_cap_kbps"] ?: user["speed_cap_kbps"]) as? Number)?.toInt() ?: 0
+        val peers = ((data["online_peers"] ?: user["online_peers"]) as? Number)?.toInt() ?: 0
+        return cap to peers
+    }
+
     fun fetchProfile(): Result<UserProfile> = runCatching {
         val (ok, body) = get("/api/v1/profile")
         if (!ok) throw RuntimeException(body)
         val root = gson.fromJson(body, Map::class.java)
         val data = root["data"] as? Map<*, *> ?: throw RuntimeException("bad response")
         val u = data["user"] as? Map<*, *> ?: throw RuntimeException("bad response")
+        val (cap, peers) = caps(data, u)
         UserProfile(
             device_id = u["device_id"]?.toString() ?: Prefs.deviceId,
             lang = u["lang"]?.toString(),
             quota_bytes = (u["quota_bytes"] as? Number)?.toLong() ?: 0L,
             used_bytes = (u["used_bytes"] as? Number)?.toLong() ?: 0L,
             remaining_bytes = (u["remaining_bytes"] as? Number)?.toLong() ?: 0L,
-            is_blocked = (u["is_blocked"] as? Number)?.toInt() ?: 0
+            is_blocked = (u["is_blocked"] as? Number)?.toInt() ?: 0,
+            speed_cap_kbps = cap,
+            online_peers = peers
         )
+    }
+
+    /** Keeps the account visible in the bot's "online now" count while the tunnel is up. */
+    fun heartbeat() {
+        runCatching { post("/api/v1/heartbeat", mapOf("device_id" to Prefs.deviceId)) }
     }
 
     fun reportUsage(up: Long, down: Long): Result<UserProfile> = runCatching {
@@ -147,13 +172,16 @@ object ApiClient {
         // return minimal profile-like info
         val root = gson.fromJson(body, Map::class.java)
         val data = root["data"] as? Map<*, *> ?: emptyMap<String, Any>()
+        val (cap, peers) = caps(data, data)
         UserProfile(
             device_id = Prefs.deviceId,
             lang = Prefs.lang,
             quota_bytes = (data["quota_bytes"] as? Number)?.toLong() ?: 0L,
             used_bytes = (data["used_bytes"] as? Number)?.toLong() ?: 0L,
             remaining_bytes = (data["remaining_bytes"] as? Number)?.toLong() ?: 0L,
-            is_blocked = (data["is_blocked"] as? Number)?.toInt() ?: 0
+            is_blocked = (data["is_blocked"] as? Number)?.toInt() ?: 0,
+            speed_cap_kbps = cap,
+            online_peers = peers
         )
     }
 

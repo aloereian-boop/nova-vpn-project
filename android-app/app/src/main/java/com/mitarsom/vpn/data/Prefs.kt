@@ -9,14 +9,38 @@ object Prefs {
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("nova_prefs", Context.MODE_PRIVATE)
-        if (deviceId.isEmpty()) {
-            deviceId = UUID.randomUUID().toString()
+        // Remember the pre-1.3.4 random id so the bot can move that account's quota onto the
+        // stable one instead of handing out a fresh allowance.
+        if (legacyDeviceId.isEmpty()) legacyDeviceId = deviceId
+        val stable = stableDeviceId(ctx)
+        if (stable.isNotEmpty()) deviceId = stable
+        if (deviceId.isEmpty()) deviceId = UUID.randomUUID().toString()
+    }
+
+    /**
+     * ANDROID_ID is derived from the device, the user and the app signing key, and it survives an
+     * uninstall. Keying the quota on it is what stops "delete the app, reinstall, get 1 GB again".
+     */
+    private fun stableDeviceId(ctx: Context): String = try {
+        val raw = android.provider.Settings.Secure.getString(
+            ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID
+        )
+        if (raw.isNullOrBlank()) "" else {
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
+            "ay" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(digest).take(22)
         }
+    } catch (_: Throwable) {
+        ""
     }
 
     var deviceId: String
         get() = sp.getString("device_id", "") ?: ""
         set(v) = sp.edit().putString("device_id", v).apply()
+
+    /** The random UUID this install used before the identity became hardware-derived. */
+    var legacyDeviceId: String
+        get() = sp.getString("legacy_device_id", "") ?: ""
+        set(v) = sp.edit().putString("legacy_device_id", v).apply()
 
     var lang: String
         get() = sp.getString("lang", "fa") ?: "fa"
@@ -54,6 +78,14 @@ object Prefs {
         get() = sp.getString("theme", "") ?: ""
         set(v) = sp.edit().putString("theme", v).apply()
 
+    /**
+     * Set once the user picks a palette from the emoji menu. Without it every register would hand
+     * the choice back to the bot's app_theme setting and the pick would vanish on the next launch.
+     */
+    var themeLocked: Boolean
+        get() = sp.getBoolean("theme_locked", false)
+        set(v) = sp.edit().putBoolean("theme_locked", v).apply()
+
     var navTop: String
         get() = sp.getString("nav_top", "") ?: ""
         set(v) = sp.edit().putString("nav_top", v).apply()
@@ -78,4 +110,9 @@ object Prefs {
     var seenBroadcastId: Int
         get() = sp.getInt("broadcast_id", 0)
         set(v) = sp.edit().putInt("broadcast_id", v).apply()
+
+    /** Per-user down/up ceiling in KB/s from the bot's fairness maths. 0 disables the shaper. */
+    var speedCapKbps: Int
+        get() = sp.getInt("speed_cap_kbps", 0)
+        set(v) = sp.edit().putInt("speed_cap_kbps", v).apply()
 }

@@ -16,6 +16,7 @@ class SplashActivity : AppCompatActivity() {
         com.mitarsom.vpn.data.Theming.apply(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_splash)
+        com.mitarsom.vpn.data.Theming.paintBars(this)
         Handler(Looper.getMainLooper()).postDelayed({
             startActivity(Intent(this, MainActivity::class.java))
             finish()

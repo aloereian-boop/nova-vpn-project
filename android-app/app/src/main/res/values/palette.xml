@@ -85,6 +85,9 @@
         <item name="appSuccess">#4DD6A5</item>
         <item name="appText">#F4F8FF</item>
         <item name="appTextMuted">#9FB3D1</item>
+        <item name="android:statusBarColor">#061224</item>
+        <item name="android:navigationBarColor">#102A4E</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 
     <style name="Theme.NovaVPN.Sunset" parent="Theme.NovaVPN">
@@ -129,6 +132,9 @@
         <item name="appSuccess">#59D9A5</item>
         <item name="appText">#FFF5EE</item>
         <item name="appTextMuted">#E2B3A4</item>
+        <item name="android:statusBarColor">#250A1C</item>
+        <item name="android:navigationBarColor">#54182F</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 
     <style name="Theme.NovaVPN.Mint" parent="Theme.NovaVPN">
@@ -173,6 +179,9 @@
         <item name="appSuccess">#4DE0A8</item>
         <item name="appText">#EEFFF8</item>
         <item name="appTextMuted">#9FCBB7</item>
+        <item name="android:statusBarColor">#04150F</item>
+        <item name="android:navigationBarColor">#0F3B29</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 
     <style name="Theme.NovaVPN.Grape" parent="Theme.NovaVPN">
@@ -217,6 +226,9 @@
         <item name="appSuccess">#5FE3B4</item>
         <item name="appText">#F6F1FF</item>
         <item name="appTextMuted">#B9A8DE</item>
+        <item name="android:statusBarColor">#140A2B</item>
+        <item name="android:navigationBarColor">#291856</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 
     <style name="Theme.NovaVPN.Ember" parent="Theme.NovaVPN">
@@ -261,6 +273,385 @@
         <item name="appSuccess">#63D6A0</item>
         <item name="appText">#FFF3EE</item>
         <item name="appTextMuted">#CBB0A6</item>
+        <item name="android:statusBarColor">#171110</item>
+        <item name="android:navigationBarColor">#33231F</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="Theme.NovaVPN.Slate" parent="Theme.NovaVPN">
+        <item name="appThemeName">slate</item>
+        <item name="appAccent">#707684</item>
+        <item name="appBgBottom">#232427</item>
+        <item name="appBgMid">#171819</item>
+        <item name="appBgTop">#0D0E0F</item>
+        <item name="appBtnCenter">#707684</item>
+        <item name="appBtnEnd">#5B5F6B</item>
+        <item name="appBtnStart">#FF5B5F6B</item>
+        <item name="appCardBottom">#1F1F21</item>
+        <item name="appCardMid">#28292C</item>
+        <item name="appCardStroke">#996C6E74</item>
+        <item name="appCardTop">#323337</item>
+        <item name="appConnectCenter">#707684</item>
+        <item name="appConnectEnd">#5B5F6B</item>
+        <item name="appConnectOffEnd">#1F1F21</item>
+        <item name="appConnectOffStart">#B0B1B7C9</item>
+        <item name="appConnectOffStroke">#33707684</item>
+        <item name="appConnectStart">#FF707684</item>
+        <item name="appConnectStroke">#66707684</item>
+        <item name="appDanger">#FF6B7A</item>
+        <item name="appFlash">#66707684</item>
+        <item name="appGlowAccentCenter">#2E707684</item>
+        <item name="appGlowAccentEnd">#00707684</item>
+        <item name="appGlowAccentStart">#59707684</item>
+        <item name="appGlowPrimaryCenter">#335B5F6B</item>
+        <item name="appGlowPrimaryEnd">#005B5F6B</item>
+        <item name="appGlowPrimaryStart">#665B5F6B</item>
+        <item name="appPillFill">#22707684</item>
+        <item name="appPillStroke">#55707684</item>
+        <item name="appPlaceholder">#22B1B7C9</item>
+        <item name="appPrimary">#5B5F6B</item>
+        <item name="appPrimary2">#707684</item>
+        <item name="appRingDash">#73707684</item>
+        <item name="appRingGlowCenter">#33707684</item>
+        <item name="appRingGlowEnd">#00707684</item>
+        <item name="appRingGlowStart">#1A5B5F6B</item>
+        <item name="appRingStroke">#66707684</item>
+        <item name="appStroke">#6C6E74</item>
+        <item name="appSuccess">#4DD6A5</item>
+        <item name="appText">#F7F8FB</item>
+        <item name="appTextMuted">#B1B7C9</item>
+        <item name="android:statusBarColor">#0D0E0F</item>
+        <item name="android:navigationBarColor">#232427</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="Theme.NovaVPN.Orchid" parent="Theme.NovaVPN">
+        <item name="appThemeName">orchid</item>
+        <item name="appAccent">#E062BF</item>
+        <item name="appBgBottom">#35152D</item>
+        <item name="appBgMid">#220F1D</item>
+        <item name="appBgTop">#130910</item>
+        <item name="appBtnCenter">#E062BF</item>
+        <item name="appBtnEnd">#DB4AB7</item>
+        <item name="appBtnStart">#FFDB4AB7</item>
+        <item name="appCardBottom">#2A1625</item>
+        <item name="appCardMid">#381C31</item>
+        <item name="appCardStroke">#99905180</item>
+        <item name="appCardTop">#48213E</item>
+        <item name="appConnectCenter">#E062BF</item>
+        <item name="appConnectEnd">#DB4AB7</item>
+        <item name="appConnectOffEnd">#2A1625</item>
+        <item name="appConnectOffStart">#B0C9B1C3</item>
+        <item name="appConnectOffStroke">#33E062BF</item>
+        <item name="appConnectStart">#FFE062BF</item>
+        <item name="appConnectStroke">#66E062BF</item>
+        <item name="appDanger">#FF6B7A</item>
+        <item name="appFlash">#66E062BF</item>
+        <item name="appGlowAccentCenter">#2EE062BF</item>
+        <item name="appGlowAccentEnd">#00E062BF</item>
+        <item name="appGlowAccentStart">#59E062BF</item>
+        <item name="appGlowPrimaryCenter">#33DB4AB7</item>
+        <item name="appGlowPrimaryEnd">#00DB4AB7</item>
+        <item name="appGlowPrimaryStart">#66DB4AB7</item>
+        <item name="appPillFill">#22E062BF</item>
+        <item name="appPillStroke">#55E062BF</item>
+        <item name="appPlaceholder">#22C9B1C3</item>
+        <item name="appPrimary">#DB4AB7</item>
+        <item name="appPrimary2">#E062BF</item>
+        <item name="appRingDash">#73E062BF</item>
+        <item name="appRingGlowCenter">#33E062BF</item>
+        <item name="appRingGlowEnd">#00E062BF</item>
+        <item name="appRingGlowStart">#1ADB4AB7</item>
+        <item name="appRingStroke">#66E062BF</item>
+        <item name="appStroke">#905180</item>
+        <item name="appSuccess">#4DD6A5</item>
+        <item name="appText">#FBF7FA</item>
+        <item name="appTextMuted">#C9B1C3</item>
+        <item name="android:statusBarColor">#130910</item>
+        <item name="android:navigationBarColor">#35152D</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="Theme.NovaVPN.Ruby" parent="Theme.NovaVPN">
+        <item name="appThemeName">ruby</item>
+        <item name="appAccent">#FF493C</item>
+        <item name="appBgBottom">#3B120F</item>
+        <item name="appBgMid">#250D0B</item>
+        <item name="appBgTop">#150807</item>
+        <item name="appBtnCenter">#FF493C</item>
+        <item name="appBtnEnd">#FF2C1E</item>
+        <item name="appBtnStart">#FFFF2C1E</item>
+        <item name="appCardBottom">#2D1412</item>
+        <item name="appCardMid">#3E1916</item>
+        <item name="appCardStroke">#999B4B45</item>
+        <item name="appCardTop">#4F1D1A</item>
+        <item name="appConnectCenter">#FF493C</item>
+        <item name="appConnectEnd">#FF2C1E</item>
+        <item name="appConnectOffEnd">#2D1412</item>
+        <item name="appConnectOffStart">#B0C9B2B1</item>
+        <item name="appConnectOffStroke">#33FF493C</item>
+        <item name="appConnectStart">#FFFF493C</item>
+        <item name="appConnectStroke">#66FF493C</item>
+        <item name="appDanger">#FF6B7A</item>
+        <item name="appFlash">#66FF493C</item>
+        <item name="appGlowAccentCenter">#2EFF493C</item>
+        <item name="appGlowAccentEnd">#00FF493C</item>
+        <item name="appGlowAccentStart">#59FF493C</item>
+        <item name="appGlowPrimaryCenter">#33FF2C1E</item>
+        <item name="appGlowPrimaryEnd">#00FF2C1E</item>
+        <item name="appGlowPrimaryStart">#66FF2C1E</item>
+        <item name="appPillFill">#22FF493C</item>
+        <item name="appPillStroke">#55FF493C</item>
+        <item name="appPlaceholder">#22C9B2B1</item>
+        <item name="appPrimary">#FF2C1E</item>
+        <item name="appPrimary2">#FF493C</item>
+        <item name="appRingDash">#73FF493C</item>
+        <item name="appRingGlowCenter">#33FF493C</item>
+        <item name="appRingGlowEnd">#00FF493C</item>
+        <item name="appRingGlowStart">#1AFF2C1E</item>
+        <item name="appRingStroke">#66FF493C</item>
+        <item name="appStroke">#9B4B45</item>
+        <item name="appSuccess">#4DD6A5</item>
+        <item name="appText">#FBF7F7</item>
+        <item name="appTextMuted">#C9B2B1</item>
+        <item name="android:statusBarColor">#150807</item>
+        <item name="android:navigationBarColor">#3B120F</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="Theme.NovaVPN.Amber" parent="Theme.NovaVPN">
+        <item name="appThemeName">amber</item>
+        <item name="appAccent">#FFA73C</item>
+        <item name="appBgBottom">#3B270F</item>
+        <item name="appBgMid">#25190B</item>
+        <item name="appBgTop">#150F07</item>
+        <item name="appBtnCenter">#FFA73C</item>
+        <item name="appBtnEnd">#FF981E</item>
+        <item name="appBtnStart">#FFFF981E</item>
+        <item name="appCardBottom">#2D2112</item>
+        <item name="appCardMid">#3E2C16</item>
+        <item name="appCardStroke">#999B7445</item>
+        <item name="appCardTop">#4F371A</item>
+        <item name="appConnectCenter">#FFA73C</item>
+        <item name="appConnectEnd">#FF981E</item>
+        <item name="appConnectOffEnd">#2D2112</item>
+        <item name="appConnectOffStart">#B0C9BEB1</item>
+        <item name="appConnectOffStroke">#33FFA73C</item>
+        <item name="appConnectStart">#FFFFA73C</item>
+        <item name="appConnectStroke">#66FFA73C</item>
+        <item name="appDanger">#FF6B7A</item>
+        <item name="appFlash">#66FFA73C</item>
+        <item name="appGlowAccentCenter">#2EFFA73C</item>
+        <item name="appGlowAccentEnd">#00FFA73C</item>
+        <item name="appGlowAccentStart">#59FFA73C</item>
+        <item name="appGlowPrimaryCenter">#33FF981E</item>
+        <item name="appGlowPrimaryEnd">#00FF981E</item>
+        <item name="appGlowPrimaryStart">#66FF981E</item>
+        <item name="appPillFill">#22FFA73C</item>
+        <item name="appPillStroke">#55FFA73C</item>
+        <item name="appPlaceholder">#22C9BEB1</item>
+        <item name="appPrimary">#FF981E</item>
+        <item name="appPrimary2">#FFA73C</item>
+        <item name="appRingDash">#73FFA73C</item>
+        <item name="appRingGlowCenter">#33FFA73C</item>
+        <item name="appRingGlowEnd">#00FFA73C</item>
+        <item name="appRingGlowStart">#1AFF981E</item>
+        <item name="appRingStroke">#66FFA73C</item>
+        <item name="appStroke">#9B7445</item>
+        <item name="appSuccess">#4DD6A5</item>
+        <item name="appText">#FBF9F7</item>
+        <item name="appTextMuted">#C9BEB1</item>
+        <item name="android:statusBarColor">#150F07</item>
+        <item name="android:navigationBarColor">#3B270F</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="Theme.NovaVPN.Lemon" parent="Theme.NovaVPN">
+        <item name="appThemeName">lemon</item>
+        <item name="appAccent">#FFEA00</item>
+        <item name="appBgBottom">#3B340F</item>
+        <item name="appBgMid">#25210B</item>
+        <item name="appBgTop">#151307</item>
+        <item name="appBtnCenter">#FFEA00</item>
+        <item name="appBtnEnd">#FFD800</item>
+        <item name="appBtnStart">#FFFFD800</item>
+        <item name="appCardBottom">#2D2912</item>
+        <item name="appCardMid">#3E3816</item>
+        <item name="appCardStroke">#999B8E45</item>
+        <item name="appCardTop">#4F471A</item>
+        <item name="appConnectCenter">#FFEA00</item>
+        <item name="appConnectEnd">#FFD800</item>
+        <item name="appConnectOffEnd">#2D2912</item>
+        <item name="appConnectOffStart">#B0C9C5B1</item>
+        <item name="appConnectOffStroke">#33FFEA00</item>
+        <item name="appConnectStart">#FFFFEA00</item>
+        <item name="appConnectStroke">#66FFEA00</item>
+        <item name="appDanger">#FF6B7A</item>
+        <item name="appFlash">#66FFEA00</item>
+        <item name="appGlowAccentCenter">#2EFFEA00</item>
+        <item name="appGlowAccentEnd">#00FFEA00</item>
+        <item name="appGlowAccentStart">#59FFEA00</item>
+        <item name="appGlowPrimaryCenter">#33FFD800</item>
+        <item name="appGlowPrimaryEnd">#00FFD800</item>
+        <item name="appGlowPrimaryStart">#66FFD800</item>
+        <item name="appPillFill">#22FFEA00</item>
+        <item name="appPillStroke">#55FFEA00</item>
+        <item name="appPlaceholder">#22C9C5B1</item>
+        <item name="appPrimary">#FFD800</item>
+        <item name="appPrimary2">#FFEA00</item>
+        <item name="appRingDash">#73FFEA00</item>
+        <item name="appRingGlowCenter">#33FFEA00</item>
+        <item name="appRingGlowEnd">#00FFEA00</item>
+        <item name="appRingGlowStart">#1AFFD800</item>
+        <item name="appRingStroke">#66FFEA00</item>
+        <item name="appStroke">#9B8E45</item>
+        <item name="appSuccess">#4DD6A5</item>
+        <item name="appText">#FBFAF7</item>
+        <item name="appTextMuted">#C9C5B1</item>
+        <item name="android:statusBarColor">#151307</item>
+        <item name="android:navigationBarColor">#3B340F</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="Theme.NovaVPN.Emerald" parent="Theme.NovaVPN">
+        <item name="appThemeName">emerald</item>
+        <item name="appAccent">#28EA9D</item>
+        <item name="appBgBottom">#123829</item>
+        <item name="appBgMid">#0D231A</item>
+        <item name="appBgTop">#08140F</item>
+        <item name="appBtnCenter">#28EA9D</item>
+        <item name="appBtnEnd">#15D889</item>
+        <item name="appBtnStart">#FF15D889</item>
+        <item name="appCardBottom">#142B22</item>
+        <item name="appCardMid">#193B2D</item>
+        <item name="appCardStroke">#994C9577</item>
+        <item name="appCardTop">#1E4B39</item>
+        <item name="appConnectCenter">#28EA9D</item>
+        <item name="appConnectEnd">#15D889</item>
+        <item name="appConnectOffEnd">#142B22</item>
+        <item name="appConnectOffStart">#B0B1C9BF</item>
+        <item name="appConnectOffStroke">#3328EA9D</item>
+        <item name="appConnectStart">#FF28EA9D</item>
+        <item name="appConnectStroke">#6628EA9D</item>
+        <item name="appDanger">#FF6B7A</item>
+        <item name="appFlash">#6628EA9D</item>
+        <item name="appGlowAccentCenter">#2E28EA9D</item>
+        <item name="appGlowAccentEnd">#0028EA9D</item>
+        <item name="appGlowAccentStart">#5928EA9D</item>
+        <item name="appGlowPrimaryCenter">#3315D889</item>
+        <item name="appGlowPrimaryEnd">#0015D889</item>
+        <item name="appGlowPrimaryStart">#6615D889</item>
+        <item name="appPillFill">#2228EA9D</item>
+        <item name="appPillStroke">#5528EA9D</item>
+        <item name="appPlaceholder">#22B1C9BF</item>
+        <item name="appPrimary">#15D889</item>
+        <item name="appPrimary2">#28EA9D</item>
+        <item name="appRingDash">#7328EA9D</item>
+        <item name="appRingGlowCenter">#3328EA9D</item>
+        <item name="appRingGlowEnd">#0028EA9D</item>
+        <item name="appRingGlowStart">#1A15D889</item>
+        <item name="appRingStroke">#6628EA9D</item>
+        <item name="appStroke">#4C9577</item>
+        <item name="appSuccess">#4DD6A5</item>
+        <item name="appText">#F7FBF9</item>
+        <item name="appTextMuted">#B1C9BF</item>
+        <item name="android:statusBarColor">#08140F</item>
+        <item name="android:navigationBarColor">#123829</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="Theme.NovaVPN.Azure" parent="Theme.NovaVPN">
+        <item name="appThemeName">azure</item>
+        <item name="appAccent">#6083FF</item>
+        <item name="appBgBottom">#101A3A</item>
+        <item name="appBgMid">#0C1224</item>
+        <item name="appBgTop">#080B14</item>
+        <item name="appBtnCenter">#6083FF</item>
+        <item name="appBtnEnd">#4871FF</item>
+        <item name="appBtnStart">#FF4871FF</item>
+        <item name="appCardBottom">#13192D</item>
+        <item name="appCardMid">#18203D</item>
+        <item name="appCardStroke">#99485A99</item>
+        <item name="appCardTop">#1B264D</item>
+        <item name="appConnectCenter">#6083FF</item>
+        <item name="appConnectEnd">#4871FF</item>
+        <item name="appConnectOffEnd">#13192D</item>
+        <item name="appConnectOffStart">#B0B1B6C9</item>
+        <item name="appConnectOffStroke">#336083FF</item>
+        <item name="appConnectStart">#FF6083FF</item>
+        <item name="appConnectStroke">#666083FF</item>
+        <item name="appDanger">#FF6B7A</item>
+        <item name="appFlash">#666083FF</item>
+        <item name="appGlowAccentCenter">#2E6083FF</item>
+        <item name="appGlowAccentEnd">#006083FF</item>
+        <item name="appGlowAccentStart">#596083FF</item>
+        <item name="appGlowPrimaryCenter">#334871FF</item>
+        <item name="appGlowPrimaryEnd">#004871FF</item>
+        <item name="appGlowPrimaryStart">#664871FF</item>
+        <item name="appPillFill">#226083FF</item>
+        <item name="appPillStroke">#556083FF</item>
+        <item name="appPlaceholder">#22B1B6C9</item>
+        <item name="appPrimary">#4871FF</item>
+        <item name="appPrimary2">#6083FF</item>
+        <item name="appRingDash">#736083FF</item>
+        <item name="appRingGlowCenter">#336083FF</item>
+        <item name="appRingGlowEnd">#006083FF</item>
+        <item name="appRingGlowStart">#1A4871FF</item>
+        <item name="appRingStroke">#666083FF</item>
+        <item name="appStroke">#485A99</item>
+        <item name="appSuccess">#4DD6A5</item>
+        <item name="appText">#F7F8FB</item>
+        <item name="appTextMuted">#B1B6C9</item>
+        <item name="android:statusBarColor">#080B14</item>
+        <item name="android:navigationBarColor">#101A3A</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="Theme.NovaVPN.Violet" parent="Theme.NovaVPN">
+        <item name="appThemeName">violet</item>
+        <item name="appAccent">#A281FA</item>
+        <item name="appBgBottom">#1C1238</item>
+        <item name="appBgMid">#130D23</item>
+        <item name="appBgTop">#0B0814</item>
+        <item name="appBtnCenter">#A281FA</item>
+        <item name="appBtnEnd">#926EF9</item>
+        <item name="appBtnStart">#FF926EF9</item>
+        <item name="appCardBottom">#1A142C</item>
+        <item name="appCardMid">#22193B</item>
+        <item name="appCardStroke">#995E4A96</item>
+        <item name="appCardTop">#291D4C</item>
+        <item name="appConnectCenter">#A281FA</item>
+        <item name="appConnectEnd">#926EF9</item>
+        <item name="appConnectOffEnd">#1A142C</item>
+        <item name="appConnectOffStart">#B0B7B1C9</item>
+        <item name="appConnectOffStroke">#33A281FA</item>
+        <item name="appConnectStart">#FFA281FA</item>
+        <item name="appConnectStroke">#66A281FA</item>
+        <item name="appDanger">#FF6B7A</item>
+        <item name="appFlash">#66A281FA</item>
+        <item name="appGlowAccentCenter">#2EA281FA</item>
+        <item name="appGlowAccentEnd">#00A281FA</item>
+        <item name="appGlowAccentStart">#59A281FA</item>
+        <item name="appGlowPrimaryCenter">#33926EF9</item>
+        <item name="appGlowPrimaryEnd">#00926EF9</item>
+        <item name="appGlowPrimaryStart">#66926EF9</item>
+        <item name="appPillFill">#22A281FA</item>
+        <item name="appPillStroke">#55A281FA</item>
+        <item name="appPlaceholder">#22B7B1C9</item>
+        <item name="appPrimary">#926EF9</item>
+        <item name="appPrimary2">#A281FA</item>
+        <item name="appRingDash">#73A281FA</item>
+        <item name="appRingGlowCenter">#33A281FA</item>
+        <item name="appRingGlowEnd">#00A281FA</item>
+        <item name="appRingGlowStart">#1A926EF9</item>
+        <item name="appRingStroke">#66A281FA</item>
+        <item name="appStroke">#5E4A96</item>
+        <item name="appSuccess">#4DD6A5</item>
+        <item name="appText">#F8F7FB</item>
+        <item name="appTextMuted">#B7B1C9</item>
+        <item name="android:statusBarColor">#0B0814</item>
+        <item name="android:navigationBarColor">#1C1238</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 
     <!-- the manifest theme simply points at the default palette -->

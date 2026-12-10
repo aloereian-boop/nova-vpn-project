@@ -80,6 +80,44 @@ def init_db():
             bytes_down INTEGER DEFAULT 0,
             created_at TEXT
         );
+        CREATE TABLE IF NOT EXISTS notices (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            body TEXT NOT NULL,
+            url TEXT DEFAULT '',
+            created_at TEXT,
+            tg_sent INTEGER DEFAULT 0,
+            tg_failed INTEGER DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS notice_seen (
+            notice_id INTEGER NOT NULL,
+            device_id TEXT NOT NULL,
+            seen_at TEXT,
+            PRIMARY KEY (notice_id, device_id)
+        );
+        -- Admin wizards live here instead of MemoryStorage so a restart in the middle of a
+        -- broadcast or a server entry never loses the half-finished answer.
+        CREATE TABLE IF NOT EXISTS fsm_state (
+            bot_id INTEGER NOT NULL,
+            chat_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            thread_id INTEGER NOT NULL DEFAULT 0,
+            connection_id TEXT NOT NULL DEFAULT '',
+            destiny TEXT NOT NULL DEFAULT 'default',
+            state TEXT,
+            updated_at TEXT,
+            PRIMARY KEY (bot_id, chat_id, user_id, thread_id, connection_id, destiny)
+        );
+        CREATE TABLE IF NOT EXISTS fsm_data (
+            bot_id INTEGER NOT NULL,
+            chat_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            thread_id INTEGER NOT NULL DEFAULT 0,
+            connection_id TEXT NOT NULL DEFAULT '',
+            destiny TEXT NOT NULL DEFAULT 'default',
+            data TEXT NOT NULL DEFAULT '{}',
+            updated_at TEXT,
+            PRIMARY KEY (bot_id, chat_id, user_id, thread_id, connection_id, destiny)
+        );
         """)
         # defaults
         defaults = {
@@ -99,10 +137,13 @@ def init_db():
             "nav_top": "",
             "nav_bottom": "",
             "verify_join": "1",
-            "broadcast_id": "0",
-            "broadcast_text": "",
-            "broadcast_url": "",
             "bot_username": "",
+            # Fairness: the whole link is shared between whoever is connected right now.
+            "fair_mode": "1",
+            "link_capacity_kbps": "6144",
+            "min_speed_kbps": "96",
+            "max_speed_kbps": "1536",
+            "online_window_s": "120",
         }
         for k,v in defaults.items():
             cur.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k,v))
@@ -392,4 +433,169 @@ def usage_summary():
         today = datetime.utcnow().strftime("%Y-%m-%d")
         today_t = con.execute("SELECT COALESCE(SUM(bytes_up+bytes_down),0) as t FROM usage_logs WHERE created_at LIKE ?", (today+"%",)).fetchone()["t"]
         return {"total_bytes": total, "today_bytes": today_t}
+
+
+def _int_setting(key, fallback):
+    try:
+        return int(get_setting(key, str(fallback)) or fallback)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def online_window_s():
+    return max(30, _int_setting("online_window_s", 120))
+
+
+def count_online():
+    """Devices that pinged the API inside the online window, i.e. the tunnel is probably up."""
+    since = (datetime.utcnow() - timedelta(seconds=online_window_s())).isoformat() + "Z"
+    with db() as con:
+        return con.execute(
+            "SELECT COUNT(*) c FROM users WHERE is_blocked=0 AND last_seen >= ?", (since,)
+        ).fetchone()["c"]
+
+
+def touch_device(device_id):
+    if not device_id:
+        return
+    with db() as con:
+        con.execute("UPDATE users SET last_seen=? WHERE device_id=?", (now_iso(), device_id))
+        con.commit()
+
+
+def speed_cap_kbps(online=None):
+    """Per-user down/up ceiling in KB/s: the link split between whoever is connected.
+
+    Clamped so one heavy user cannot take the whole pipe and a crowded server never starves
+    anybody below the floor. 0 means "no shaping", which is what the app's relay treats it as.
+    """
+    if get_setting("fair_mode", "1") != "1":
+        return 0
+    capacity = _int_setting("link_capacity_kbps", 6144)
+    if capacity <= 0:
+        return 0
+    if online is None:
+        online = count_online()
+    per_user = capacity // max(1, online)
+    floor = _int_setting("min_speed_kbps", 96)
+    ceiling = _int_setting("max_speed_kbps", 1536)
+    if ceiling > 0 and floor > ceiling:
+        floor = ceiling
+    return int(max(floor, min(per_user, ceiling if ceiling > 0 else per_user)))
+
+
+def fairness_summary():
+    """Everything the admin panel shows about the limiter."""
+    online = count_online()
+    return {
+        "enabled": get_setting("fair_mode", "1") == "1",
+        "online": online,
+        "capacity": _int_setting("link_capacity_kbps", 6144),
+        "floor": _int_setting("min_speed_kbps", 96),
+        "ceiling": _int_setting("max_speed_kbps", 1536),
+        "window": online_window_s(),
+        "cap": speed_cap_kbps(online),
+    }
+
+
+def merge_identity(old_device_id, new_device_id):
+    """Move a pre-1.3.4 random install onto the hardware-derived id.
+
+    Without this, deleting and reinstalling the app produced a brand new device_id and the bot
+    handed out a fresh allowance. The old row's quota, usage, binding and block state win.
+    """
+    old_device_id = (old_device_id or "").strip()
+    new_device_id = (new_device_id or "").strip()
+    if not old_device_id or not new_device_id or old_device_id == new_device_id:
+        return False
+    with db() as con:
+        old = con.execute("SELECT * FROM users WHERE device_id=?", (old_device_id,)).fetchone()
+        if not old:
+            return False
+        new = con.execute("SELECT * FROM users WHERE device_id=?", (new_device_id,)).fetchone()
+        stamp = now_iso()
+        if new is None:
+            con.execute("UPDATE users SET device_id=?, last_seen=? WHERE device_id=?",
+                        (new_device_id, stamp, old_device_id))
+        else:
+            con.execute(
+                """UPDATE users SET quota_bytes=?, used_bytes=?, is_blocked=?, tg_id=?,
+                       name=COALESCE(NULLIF(name,''),?), created_at=? WHERE device_id=?""",
+                (
+                    old["quota_bytes"], max(int(old["used_bytes"] or 0), int(new["used_bytes"] or 0)),
+                    int(old["is_blocked"] or 0) or int(new["is_blocked"] or 0),
+                    old["tg_id"] if old["tg_id"] else new["tg_id"], old["name"],
+                    min(old["created_at"] or stamp, new["created_at"] or stamp), new_device_id,
+                ),
+            )
+            con.execute("DELETE FROM users WHERE device_id=?", (old_device_id,))
+        for table in ("usage_logs", "notice_seen"):
+            con.execute(f"UPDATE OR IGNORE {table} SET device_id=? WHERE device_id=?",
+                        (new_device_id, old_device_id))
+            con.execute(f"DELETE FROM {table} WHERE device_id=?", (old_device_id,))
+        con.commit()
+    return True
+
+
+# --- Notices (the app polls these; Telegram is only the push for a closed app) ---
+def add_notice(text, url=""):
+    with db() as con:
+        cur = con.execute("INSERT INTO notices(body,url,created_at) VALUES(?,?,?)",
+                          ((text or "").strip(), (url or "").strip(), now_iso()))
+        con.commit()
+        return cur.lastrowid
+
+
+def latest_notice():
+    with db() as con:
+        row = con.execute("SELECT * FROM notices ORDER BY id DESC LIMIT 1").fetchone()
+    if not row:
+        return None
+    return {"id": row["id"], "text": row["body"], "url": row["url"] or "", "created_at": row["created_at"]}
+
+
+def list_notices(limit=10):
+    with db() as con:
+        return [dict(r) for r in con.execute(
+            "SELECT * FROM notices ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()]
+
+
+def mark_notice_seen(notice_id, device_id):
+    if not device_id:
+        return
+    with db() as con:
+        con.execute("""INSERT INTO notice_seen(notice_id,device_id,seen_at) VALUES(?,?,?)
+                       ON CONFLICT(notice_id,device_id) DO UPDATE SET seen_at=excluded.seen_at""",
+                    (int(notice_id), device_id, now_iso()))
+        con.commit()
+
+
+def is_notice_seen(notice_id, device_id) -> bool:
+    if not device_id:
+        return False
+    with db() as con:
+        return bool(con.execute("SELECT 1 FROM notice_seen WHERE notice_id=? AND device_id=?",
+                                (int(notice_id), device_id)).fetchone())
+
+
+def notice_delivery(notice_id):
+    with db() as con:
+        devices = con.execute("SELECT COUNT(*) c FROM users WHERE is_blocked=0").fetchone()["c"]
+        seen = con.execute("SELECT COUNT(*) c FROM notice_seen WHERE notice_id=?",
+                           (int(notice_id),)).fetchone()["c"]
+        row = con.execute("SELECT tg_sent, tg_failed FROM notices WHERE id=?",
+                          (int(notice_id),)).fetchone()
+    return {
+        "devices": devices,
+        "seen": seen,
+        "tg_sent": (row["tg_sent"] if row else 0) or 0,
+        "tg_failed": (row["tg_failed"] if row else 0) or 0,
+    }
+
+
+def record_notice_push(notice_id, sent, failed):
+    with db() as con:
+        con.execute("UPDATE notices SET tg_sent=?, tg_failed=? WHERE id=?",
+                    (int(sent), int(failed), int(notice_id)))
+        con.commit()
 

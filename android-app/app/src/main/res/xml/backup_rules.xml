@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- nova_prefs holds the device identity; letting it ride along would hand a second phone the
+         first phone's quota account. -->
+    <exclude
+        domain="sharedpref"
+        path="nova_prefs.xml" />
+</full-backup-content>

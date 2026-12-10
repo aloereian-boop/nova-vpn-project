@@ -16,7 +16,10 @@ data class UserProfile(
     val quota_bytes: Long,
     val used_bytes: Long,
     val remaining_bytes: Long,
-    val is_blocked: Int
+    val is_blocked: Int,
+    /** Per-user down/up cap in KB/s the bot derives from how many users are online at once. */
+    val speed_cap_kbps: Int = 0,
+    val online_peers: Int = 0
 )
 
 data class AdItem(

@@ -49,9 +49,8 @@ class MainActivity : AppCompatActivity() {
     private var lastUpTotalAtTick = 0L
     private var tickRunning = false
 
-    private var breath: ObjectAnimator? = null
-    private var pulse: ObjectAnimator? = null
     private var dashRotation: ObjectAnimator? = null
+    private var appliedSticker = ""
 
     private val serverPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refreshServerLabel() }
     private val connectPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -96,13 +95,22 @@ class MainActivity : AppCompatActivity() {
         }
         if (Prefs.apiBaseUrl.isBlank()) Prefs.apiBaseUrl = com.mitarsom.vpn.BuildConfig.API_BASE_URL
 
+        Theming.paintBars(this)
         renderState()
         b.btnConnect.setOnClickListener { onConnectTapped() }
         b.cardServer.setOnClickListener { serverPicker.launch(Intent(this, ServersActivity::class.java)) }
-        b.ivPower.setColorFilter(Color.WHITE)
-
-        b.btnConnect.setOnLongClickListener {
-            showApiSettings(); true
+        // The header emoji is the menu: the app has never had a hamburger button.
+        b.stickerHeader.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            AppMenu.show(this, AppMenu.Actions(
+                servers = { serverPicker.launch(Intent(this, ServersActivity::class.java)) },
+                themes = { ThemePicker.show(this) },
+                usage = { showUsage() },
+                channel = { openTelegramUrl(Prefs.channelUrl) },
+                support = { openTelegramUrl(Prefs.support) },
+                api = { showApiSettings() },
+                about = { showAbout() }
+            ))
         }
 
         registerReceiverSafely()
@@ -156,6 +164,58 @@ class MainActivity : AppCompatActivity() {
                 registerReceiver(statusReceiver, filter)
             }
         } catch (_: Exception) {}
+    }
+
+    private fun openTelegramUrl(url: String) {
+        if (url.isBlank()) {
+            toast(R.string.not_set)
+            return
+        }
+        // Links.open scopes the intent to Telegram packages; the browser is only a last resort.
+        if (!Links.open(this, url)) Links.openBrowser(this, url)
+    }
+
+    private fun showUsage() {
+        val p = pendingProfile
+        val body = if (p == null) {
+            getString(R.string.loading)
+        } else {
+            val quota = p.quota_bytes
+            val used = p.used_bytes
+            val left = (quota - used).coerceAtLeast(0L)
+            val pct = if (quota > 0) (used * 100 / quota).toInt().coerceIn(0, 100) else 0
+            buildString {
+                appendLine("🗄 ${getString(R.string.quota_total)}: ${fmtBytes(quota)}")
+                appendLine("📊 ${getString(R.string.used)}: ${fmtBytes(used)}  ($pct%)")
+                appendLine("💾 ${getString(R.string.remaining)}: ${fmtBytes(left)}")
+                if (p.speed_cap_kbps > 0) {
+                    appendLine("⚖️ ${getString(R.string.speed_cap)}: ${p.speed_cap_kbps} KB/s")
+                }
+                if (p.online_peers > 0) {
+                    appendLine("🟢 ${getString(R.string.online_now)}: ${p.online_peers}")
+                }
+            }.trim()
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.menu_usage)
+            .setMessage(body)
+            .setPositiveButton(R.string.close_ok, null)
+            .show()
+        syncProfile()
+    }
+
+    private fun showAbout() {
+        val text = buildString {
+            appendLine("${getString(R.string.app_name)}  v${com.mitarsom.vpn.BuildConfig.VERSION_NAME}")
+            if (Prefs.botUsername.isNotBlank()) appendLine("@${Prefs.botUsername.removePrefix("@")}")
+            if (Prefs.channelUrl.isNotBlank()) appendLine(Prefs.channelUrl)
+            append(getString(R.string.about_note))
+        }.trim()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.menu_about)
+            .setMessage(text)
+            .setPositiveButton(R.string.close_ok, null)
+            .show()
     }
 
     private fun showApiSettings() {
@@ -314,6 +374,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Android paints a translucent scrim over the navigation bar (and, with a translucent status
+     * bar, over that one too) unless contrast enforcement is turned off. That scrim is what made the
+     * top and bottom of the screen a different colour from the app's own gradient.
+     */
     @SuppressLint("SetTextI18n")
     private fun renderState() {
         b.tvStatus.text = getString(if (connected) R.string.connected else R.string.disconnected)
@@ -322,21 +387,19 @@ class MainActivity : AppCompatActivity() {
         b.tvConnectLabel.text = getString(if (connected) R.string.disconnect else R.string.connect)
         b.btnConnect.setBackgroundResource(if (connected) R.drawable.bg_connect_on else R.drawable.bg_connect_off)
         b.ringDash.alpha = if (connected) 0.95f else 0f
-        b.ivPower.setImageResource(if (connected) R.drawable.ic_shield else R.drawable.ic_globe)
-        breath?.cancel()
-        pulse?.cancel()
+        b.tvSubtitle.text = Theming.label(Prefs.theme)
+        val sticker = if (connected) "vpn_on.json" else "vpn_off.json"
+        if (sticker != appliedSticker) {
+            appliedSticker = sticker
+            runCatching { b.lottiePower.setAnimation(sticker) }
+        }
+        b.lottiePower.loop(true)
+        b.lottiePower.playAnimation()
         dashRotation?.cancel()
         if (connected) {
-            breath = breathe(b.btnConnect, "scaleX")
-            breathe(b.btnConnect, "scaleY")
-            pulse = ObjectAnimator.ofFloat(b.ringOuter, "alpha", 0.3f, 0.85f).apply {
-                duration = 1400
-                repeatMode = ValueAnimator.REVERSE
-                repeatCount = ValueAnimator.INFINITE
-                start()
-            }
+            b.ringOuter.alpha = 0.62f
             dashRotation = ObjectAnimator.ofFloat(b.ringDash, "rotation", 0f, 360f).apply {
-                duration = 18000
+                duration = 26000
                 interpolator = LinearInterpolator()
                 repeatCount = ValueAnimator.INFINITE
                 start()
@@ -348,47 +411,81 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun breathe(target: View, property: String): ObjectAnimator =
-        ObjectAnimator.ofFloat(target, property, 1f, 1.035f).apply {
-            duration = 1800
-            repeatMode = ValueAnimator.REVERSE
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = AccelerateDecelerateInterpolator()
-            start()
-        }
-
     private fun setStatusText(statusRes: Int, hintRes: Int) {
         b.tvStatus.setText(statusRes)
         b.tvStatusHint.setText(hintRes)
     }
 
     private fun playConnectEffect() {
-        flash(0.85f)
+        buzz(longArrayOf(0, 34, 40, 90))
+        flash(1f, Theming.attr(this, R.attr.appSuccess, 0xFF4DD6A5.toInt()))
         shock(b.shockA, 0L)
-        shock(b.shockB, 220L)
-        b.root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        shock(b.shockB, 170L)
+        popIn(b.btnConnect, 1.13f)
+        popIn(b.ringOuter, 1.18f)
+        b.cardConnect.animate().alpha(0.55f).setDuration(90).withEndAction {
+            b.cardConnect.animate().alpha(1f).setDuration(420).start()
+        }.start()
     }
 
     private fun playDisconnectEffect() {
-        flash(0.45f)
-        b.root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        buzz(longArrayOf(0, 22, 34, 22))
+        flash(0.8f, Theming.attr(this, R.attr.appDanger, 0xFFFF6B7A.toInt()))
+        shock(b.shockA, 0L)
+        popIn(b.btnConnect, 0.86f)
+    }
+
+    /** One-shot scale punch. Deliberately not repeating: the old infinite breathing read as jitter. */
+    private fun popIn(view: View, peak: Float) {
+        view.animate().cancel()
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.animate().scaleX(peak).scaleY(peak).setDuration(130)
+            .setInterpolator(AccelerateDecelerateInterpolator()).withEndAction {
+                view.animate().scaleX(1f).scaleY(1f).setDuration(300)
+                    .setInterpolator(AccelerateDecelerateInterpolator()).start()
+            }.start()
+    }
+
+    private fun buzz(pattern: LongArray) {
+        runCatching {
+            val vibrator = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(VIBRATOR_SERVICE) as? android.os.Vibrator
+            } ?: return
+            if (!vibrator.hasVibrator()) return
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                vibrator.vibrate(android.os.VibrationEffect.createWaveform(pattern, -1))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(pattern, -1)
+            }
+        }
     }
 
     private fun shock(view: View, delay: Long) {
         view.alpha = 1f
-        view.scaleX = 0.6f
-        view.scaleY = 0.6f
+        view.scaleX = 0.45f
+        view.scaleY = 0.45f
         view.postDelayed({
-            view.animate().scaleX(1.9f).scaleY(1.9f).alpha(0f).setDuration(950)
+            view.animate().scaleX(2.25f).scaleY(2.25f).alpha(0f).setDuration(1150)
                 .setInterpolator(AccelerateDecelerateInterpolator()).start()
         }, delay)
     }
 
-    private fun flash(maxAlpha: Float) {
+    private fun flash(maxAlpha: Float, tint: Int) {
         b.flashOverlay.animate().cancel()
+        // mutate(): bg_flash is a shared constant state, so tinting it directly would recolour
+        // every other view that uses the same drawable.
+        b.flashOverlay.background?.mutate()?.let {
+            it.setTint(tint)
+            b.flashOverlay.background = it
+        }
         b.flashOverlay.alpha = 0f
-        b.flashOverlay.animate().alpha(maxAlpha).setDuration(140).withEndAction {
-            b.flashOverlay.animate().alpha(0f).setDuration(520).start()
+        b.flashOverlay.animate().alpha(maxAlpha).setDuration(120).withEndAction {
+            b.flashOverlay.animate().alpha(0f).setDuration(760).start()
         }.start()
     }
 
@@ -449,12 +546,24 @@ class MainActivity : AppCompatActivity() {
     private fun syncProfile() {
         lifecycleScope.launch {
             runCatching { withContext(Dispatchers.IO) { ApiClient.fetchProfile() } }
-                .onSuccess { r -> r.onSuccess { pendingProfile = it } }
+                .onSuccess { r ->
+                    r.onSuccess {
+                        pendingProfile = it
+                        // The tunnel reads the cap at connect time, so a fresh value has to land
+                        // here too and not only inside flushUsage.
+                        if (it.speed_cap_kbps > 0) Prefs.speedCapKbps = it.speed_cap_kbps
+                    }
+                }
         }
     }
 
     private fun checkNotice() {
-        lifecycleScope.launch { withContext(Dispatchers.IO) { Notices.check(this@MainActivity) } }
+        lifecycleScope.launch {
+            val notice = withContext(Dispatchers.IO) { Notices.fetchUnseen() } ?: return@launch
+            // A device with notifications switched off still gets the broadcast, as a dialog.
+            val delivered = withContext(Dispatchers.IO) { Notices.deliver(this@MainActivity, notice) }
+            if (!delivered) Notices.showInApp(this@MainActivity, notice)
+        }
     }
 
     private fun pingSelectedServer() {
@@ -501,7 +610,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         tickRunning = false
-        breath?.cancel(); pulse?.cancel(); dashRotation?.cancel()
+        dashRotation?.cancel()
+        runCatching { b.lottiePower.cancelAnimation() }
         runCatching { bannerView?.destroy() }
         bannerView = null
         runCatching { unregisterReceiver(statusReceiver) }

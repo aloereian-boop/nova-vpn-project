@@ -9,7 +9,9 @@ from db import (
     set_user_quota, add_user_usage, reset_user_usage, set_user_block,
     add_server, update_server, delete_server, get_server, list_servers,
     upsert_ad, list_ads, delete_ad, get_active_ad, record_ad_event,
-    ad_stats_summary, usage_summary
+    ad_stats_summary, usage_summary,
+    count_online, touch_device, speed_cap_kbps, merge_identity,
+    latest_notice, is_notice_seen, mark_notice_seen, notice_delivery, fairness_summary,
 )
 
 API_SECRET = os.environ.get("API_SECRET", "change-me-secret")
@@ -80,7 +82,12 @@ async def register_device(request):
     info = body.get("device") or {}
     forwarded = request.headers.get("X-Forwarded-For", "")
     client_ip = forwarded.split(",")[0].strip() if forwarded else (request.remote or "")
+    # 1.3.4 keys the quota on ANDROID_ID, so an uninstall no longer mints a fresh identity.
+    # Anything that registered under the old random UUID is folded into the stable row first.
+    legacy = (body.get("legacy_device_id") or "").strip()
+    merged = merge_identity(legacy, device_id)
     user = upsert_user(device_id, lang=lang, name=name, info=info, ip=client_ip)
+    notice = latest_notice() or {"id": 0, "text": "", "url": ""}
     settings = all_settings()
     public_settings = {
         "app_name": settings.get("app_name", "Nova VPN"),
@@ -99,11 +106,11 @@ async def register_device(request):
         "nav_bottom": settings.get("nav_bottom", ""),
         "verify_join": settings.get("verify_join", "1"),
         "bot_username": settings.get("bot_username", ""),
-        "broadcast_id": settings.get("broadcast_id", "0"),
-        "broadcast_text": settings.get("broadcast_text", ""),
-        "broadcast_url": settings.get("broadcast_url", ""),
+        "broadcast_id": str(notice["id"]),
+        "broadcast_text": notice["text"],
+        "broadcast_url": notice["url"],
     }
-    return ok({"user": user, "settings": public_settings})
+    return ok({"user": user, "settings": public_settings, "identity_merged": merged})
 
 async def get_servers(request):
     device_id = request.headers.get("X-Device-Id", "")
@@ -135,7 +142,11 @@ async def get_profile(request):
         return err("not found", 404)
     remaining = max(0, (user["quota_bytes"] or 0) - (user["used_bytes"] or 0))
     user["remaining_bytes"] = remaining
+    online = count_online()
+    user["speed_cap_kbps"] = speed_cap_kbps(online)
+    user["online_peers"] = online
     return ok({"user": user})
+
 
 async def report_usage(request):
     body = await request.json()
@@ -150,7 +161,26 @@ async def report_usage(request):
     add_user_usage(device_id, up, down)
     user = get_user_by_device(device_id)
     remaining = max(0, (user["quota_bytes"] or 0) - (user["used_bytes"] or 0))
-    return ok({"remaining_bytes": remaining, "used_bytes": user["used_bytes"], "quota_bytes": user["quota_bytes"], "is_blocked": user["is_blocked"]})
+    online = count_online()
+    return ok({
+        "remaining_bytes": remaining,
+        "used_bytes": user["used_bytes"],
+        "quota_bytes": user["quota_bytes"],
+        "is_blocked": user["is_blocked"],
+        "speed_cap_kbps": speed_cap_kbps(online),
+        "online_peers": online,
+    })
+
+
+async def heartbeat(request):
+    """Marks a device as online while its tunnel is up, which is what the fairness maths divides by."""
+    body = await request.json()
+    device_id = (body.get("device_id") or request.headers.get("X-Device-Id", "")).strip()
+    if not device_id:
+        return err("device_id required")
+    touch_device(device_id)
+    online = count_online()
+    return ok({"online_peers": online, "speed_cap_kbps": speed_cap_kbps(online)})
 
 async def get_ad(request):
     placement = request.query.get("placement", "top")
@@ -207,16 +237,15 @@ async def channel_status(request):
 
 
 async def get_notice(request):
+    notice = latest_notice()
+    if not notice:
+        return ok({"id": 0, "text": "", "url": ""})
     device_id = request.headers.get("X-Device-Id", "") or request.query.get("device_id", "")
-    try:
-        notice_id = int(get_setting("broadcast_id", "0") or 0)
-    except ValueError:
-        notice_id = 0
     return ok({
-        "id": notice_id,
-        "text": get_setting("broadcast_text", "") or "",
-        "url": get_setting("broadcast_url", "") or "",
-        "seen": bool(device_id) and (get_setting("notice_seen:" + device_id, "") == str(notice_id)),
+        "id": notice["id"],
+        "text": notice["text"],
+        "url": notice["url"],
+        "seen": is_notice_seen(notice["id"], device_id),
     })
 
 
@@ -225,22 +254,25 @@ async def ack_notice(request):
     device_id = (body.get("device_id") or "").strip()
     if not device_id:
         return err("device_id required")
-    try:
-        notice_id = int(get_setting("broadcast_id", "0") or 0)
-    except ValueError:
-        notice_id = 0
-    set_setting("notice_seen:" + device_id, str(notice_id))
-    return ok({"acked": notice_id})
+    notice = latest_notice()
+    if not notice:
+        return ok({"acked": 0})
+    # Delivery telemetry only: the app decides whether to show a notice, never this flag.
+    mark_notice_seen(notice["id"], device_id)
+    return ok({"acked": notice["id"]})
 
 # Admin-only (protected by secret) - used by bot or external tools
 async def admin_stats(request):
     if not check_secret(request):
         return err("unauthorized", 401)
+    notice = latest_notice()
     return ok({
         "users": count_users(),
         "ads": ad_stats_summary(),
         "usage": usage_summary(),
         "servers": len(list_servers(active_only=False)),
+        "fairness": fairness_summary(),
+        "notice": {"id": notice["id"], **notice_delivery(notice["id"])} if notice else None,
     })
 
 async def admin_list_users(request):
@@ -257,6 +289,7 @@ def create_api_app():
     app.router.add_get("/api/v1/servers", get_servers)
     app.router.add_get("/api/v1/profile", get_profile)
     app.router.add_post("/api/v1/usage", report_usage)
+    app.router.add_post("/api/v1/heartbeat", heartbeat)
     app.router.add_get("/api/v1/ad", get_ad)
     app.router.add_post("/api/v1/ad/click", ad_click)
     app.router.add_get("/api/v1/channel/status", channel_status)

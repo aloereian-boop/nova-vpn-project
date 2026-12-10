@@ -59,11 +59,17 @@
                     android:paddingHorizontal="14dp"
                     android:paddingVertical="10dp">
 
+                    <!-- Doubles as the menu button: the app has no hamburger anywhere else. -->
                     <com.airbnb.lottie.LottieAnimationView
                         android:id="@+id/stickerHeader"
-                        android:layout_width="34dp"
-                        android:layout_height="34dp"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
                         android:layout_marginEnd="10dp"
+                        android:background="@drawable/bg_icon_button"
+                        android:clickable="true"
+                        android:contentDescription="@string/menu"
+                        android:focusable="true"
+                        android:padding="2dp"
                         app:lottie_fileName="sticker.json"
                         app:lottie_autoPlay="true"
                         app:lottie_loop="true" />
@@ -239,13 +245,15 @@
                             android:focusable="true"
                             android:foreground="@drawable/ripple_white">
 
-                            <ImageView
-                                android:id="@+id/ivPower"
-                                android:layout_width="58dp"
-                                android:layout_height="58dp"
+                            <!-- Replaces the old white power glyph: animated sticker per VPN state. -->
+                            <com.airbnb.lottie.LottieAnimationView
+                                android:id="@+id/lottiePower"
+                                android:layout_width="96dp"
+                                android:layout_height="96dp"
                                 android:layout_gravity="center"
-                                android:src="@drawable/ic_shield"
-                                app:tint="@color/white" />
+                                app:lottie_autoPlay="true"
+                                app:lottie_fileName="vpn_off.json"
+                                app:lottie_loop="true" />
                         </FrameLayout>
                     </FrameLayout>
 

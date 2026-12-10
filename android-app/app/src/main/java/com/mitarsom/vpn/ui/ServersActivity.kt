@@ -15,6 +15,7 @@ import com.mitarsom.vpn.data.ServerItem
 import com.mitarsom.vpn.data.Theming
 import com.mitarsom.vpn.databinding.ActivityServersBinding
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -31,16 +32,49 @@ class ServersActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityServersBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Theming.paintBars(this)
 
         b.btnBack.setOnClickListener { finish() }
         b.btnRefreshServers.setOnClickListener { loadServers(); loadUsage() }
+        b.btnCheckStatus.setOnClickListener { checkAllStatus() }
         b.rvServers.layoutManager = LinearLayoutManager(this)
         loadServers()
         loadUsage()
     }
 
+    private var adapter: ServerAdapter? = null
+    private var checking = false
+
+    /** Live TCP reachability for every config, measured in parallel so N rows take ~3s not 3s*N. */
+    private fun checkAllStatus() {
+        val a = adapter ?: return
+        if (a.items.isEmpty() || checking) return
+        checking = true
+        a.beginPingCheck()
+        b.btnCheckStatus.setText(R.string.checking)
+        lifecycleScope.launch {
+            val jobs = a.items.map { s ->
+                async(Dispatchers.IO) { s.id to com.mitarsom.vpn.data.Ping.measure(s.config) }
+            }
+            jobs.forEach { job ->
+                val (id, ms) = runCatching { job.await() }.getOrNull() ?: return@forEach
+                if (!isFinishing) a.reportPing(id, ms)
+            }
+            if (!isFinishing) {
+                b.btnCheckStatus.setText(R.string.check_status)
+                toast(R.string.check_done)
+            }
+            checking = false
+        }
+    }
+
+    private fun toast(res: Int) {
+        android.widget.Toast.makeText(this, res, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     private fun loadServers() {
         b.tvEmpty.visibility = View.VISIBLE
+        b.stickerEmpty.visibility = View.GONE
         b.tvEmpty.text = getString(R.string.loading)
         lifecycleScope.launch {
             val res = withContext(Dispatchers.IO) { ApiClient.fetchServers() }
@@ -48,12 +82,16 @@ class ServersActivity : AppCompatActivity() {
             res.onSuccess { list ->
                 if (list.isEmpty()) {
                     b.tvEmpty.text = getString(R.string.no_servers)
-                    b.rvServers.adapter = ServerAdapter(emptyList()) {}
+                    b.stickerEmpty.visibility = View.VISIBLE
+                    adapter = ServerAdapter(emptyList()) {}
+                    b.rvServers.adapter = adapter
                 } else {
                     b.tvEmpty.visibility = View.GONE
-                    b.rvServers.adapter = ServerAdapter(list) { s -> onServerSelected(s) }
+                    adapter = ServerAdapter(list) { s -> onServerSelected(s) }
+                    b.rvServers.adapter = adapter
                 }
             }.onFailure { e ->
+                b.stickerEmpty.visibility = View.VISIBLE
                 b.tvEmpty.text = getString(R.string.error_api) + "\n" + (e.message ?: "")
             }
         }
@@ -73,6 +111,13 @@ class ServersActivity : AppCompatActivity() {
             b.tvUsed.text = fmtBytes(used)
             b.tvQuota.text = fmtBytes(quota)
             b.tvRemaining.text = fmtBytes(profile.remaining_bytes)
+            if (profile.speed_cap_kbps > 0) {
+                b.tvSpeedCap.text = getString(R.string.speed_cap_value, profile.speed_cap_kbps) +
+                    if (profile.online_peers > 0) " · " + getString(R.string.online_count_value, profile.online_peers) else ""
+                b.tvSpeedCap.visibility = View.VISIBLE
+            } else {
+                b.tvSpeedCap.visibility = View.GONE
+            }
         }
     }
 

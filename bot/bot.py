@@ -12,7 +12,6 @@ from aiogram.filters import CommandStart, Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
-from aiogram.fsm.storage.memory import MemoryStorage
 from aiohttp import web
 
 from db import (
@@ -22,9 +21,12 @@ from db import (
     set_user_quota, add_user_usage, reset_user_usage, set_user_block,
     add_server, update_server, delete_server, get_server, list_servers,
     upsert_ad, list_ads, delete_ad, get_active_ad, record_ad_event,
-    ad_stats_summary, usage_summary
+    ad_stats_summary, usage_summary,
+    count_online, speed_cap_kbps, fairness_summary, online_window_s,
+    add_notice, list_notices, latest_notice, notice_delivery, record_notice_push,
 )
 from api import create_api_app, set_bot, channel_handle
+from fsm_store import SqliteStorage
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("vpn-bot")
@@ -116,12 +118,22 @@ def fmt_bytes(n):
     return f"{n:.2f} PB"
 
 # --- Start / Menu ---
+# Same keys, order and emoji as Theming.NAMES / Theming.EMOJI in the app, so whatever is picked
+# here is exactly what the emoji menu shows.
 THEMES = [
-    ("aurora", "🌌 Aurora"),
-    ("sunset", "🌇 Sunset"),
-    ("mint", "🌿 Mint"),
-    ("grape", "🍇 Grape"),
-    ("ember", "🔥 Ember"),
+    ("aurora", "🌌 Aurora · شفقی"),
+    ("slate", "🪨 Slate · سنگی"),
+    ("orchid", "🌸 Orchid · ارکیده"),
+    ("ruby", "❤️ Ruby · یاقوت"),
+    ("amber", "🟠 Amber · کهربا"),
+    ("lemon", "🍋 Lemon · لیمویی"),
+    ("emerald", "🟢 Emerald · زمردین"),
+    ("azure", "🔵 Azure · لاجورد"),
+    ("violet", "🟣 Violet · بنفش"),
+    ("sunset", "🌇 Sunset · غروب"),
+    ("mint", "🌿 Mint · نعنایی"),
+    ("grape", "🍇 Grape · انگوری"),
+    ("ember", "🔥 Ember · آتشین"),
 ]
 
 def join_hint():
@@ -182,15 +194,24 @@ async def cb_stats(cb: CallbackQuery):
     users = count_users()
     ads = ad_stats_summary()
     usage = usage_summary()
+    fair = fairness_summary()
+    notice = latest_notice()
     servers = list_servers(active_only=False)
     active = len([s for s in servers if s["is_active"]])
     text = (
         "📊 <b>آمار / Stats</b>\n\n"
         f"👥 کاربران / Users: <b>{users}</b>\n"
+        f"🟢 آنلاین الان: <b>{fair['online']}</b>\n"
+        f"⚖️ سقف سرعت هر کاربر: <b>{kb_speed(fair['cap'])}</b>{'' if fair['enabled'] else ' (خاموش)'}\n"
         f"📡 سرورها / Servers: <b>{active}</b> active / {len(servers)} total\n"
         f"📈 مصرف کل / Total usage: <b>{fmt_bytes(usage['total_bytes'])}</b>\n"
-        f"📅 مصرف امروز / Today: <b>{fmt_bytes(usage['today_bytes'])}</b>\n\n"
-        f"📣 تبلیغات / Ads:\n"
+        f"📅 مصرف امروز / Today: <b>{fmt_bytes(usage['today_bytes'])}</b>\n"
+    )
+    if notice:
+        d = notice_delivery(notice["id"])
+        text += (f"📣 آخرین اطلاعیه: <b>#{notice['id']}</b> · 👁 {d['seen']}/{d['devices']} · 📨 {d['tg_sent']}\n")
+    text += (
+        f"\n📣 تبلیغات / Ads:\n"
         f"  Impressions: <b>{ads['total_impressions']}</b>\n"
         f"  Clicks: <b>{ads['total_clicks']}</b>\n"
     )
@@ -508,6 +529,17 @@ def seen_short(value):
     text = (value or "").replace("T", " ").split(".")[0]
     return text[5:] if len(text) >= 16 else text or "-"
 
+
+def is_online(user) -> bool:
+    seen = (user.get("last_seen") or "")
+    if not seen:
+        return False
+    try:
+        stamp = datetime.fromisoformat(seen.replace("Z", ""))
+    except ValueError:
+        return False
+    return (datetime.utcnow() - stamp).total_seconds() <= online_window_s()
+
 @router.callback_query(F.data == "usr:list")
 async def cb_usr_list(cb: CallbackQuery):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
@@ -515,15 +547,16 @@ async def cb_usr_list(cb: CallbackQuery):
     if not users:
         await cb.message.edit_text("کاربری وجود ندارد / No users yet.", reply_markup=users_menu())
         return await cb.answer()
-    text = f"👥 <b>Users</b> (latest {len(users)} / total {count_users()})\n\n"
+    text = f"👥 <b>Users</b> (latest {len(users)} / total {count_users()} · 🟢 online {count_online()})\n\n"
     kb = []
+    cap = speed_cap_kbps()
     for u in users:
-        status = "⛔️" if u["is_blocked"] else "✅"
+        status = "⛔️" if u["is_blocked"] else ("🟢" if is_online(u) else "✅")
         linked = str(u["tg_id"]) if u.get("tg_id") else "بدون تلگرام"
         text += (
             f"{status} <b>{device_short(u)}</b> · Android {u.get('android') or '?'} · v{u.get('app_version') or '?'}\n"
             f"   <code>{u['device_id'][:14]}</code> · 👤 {linked} · 📶 {u.get('network') or '-'} · 🔋 {u.get('battery') or '-'}\n"
-            f"   📊 {fmt_bytes(u['used_bytes'])} / {fmt_bytes(u['quota_bytes'])} · 🕒 {seen_short(u.get('last_seen'))}\n\n"
+            f"   📊 {fmt_bytes(u['used_bytes'])} / {fmt_bytes(u['quota_bytes'])} · 🐌 {kb_speed(cap)} · 🕒 {seen_short(u.get('last_seen'))}\n\n"
         )
         kb.append([InlineKeyboardButton(text=f"🔎 {device_short(u)[:20]}", callback_data=f"usr:info:{u['id']}")])
     kb.append([InlineKeyboardButton(text="⬅️ بازگشت", callback_data="m:users")])
@@ -561,6 +594,7 @@ async def cb_usr_info(cb: CallbackQuery):
     lines.append(f"🌐 زبان: {u.get('lang') or '-'}")
     lines.append(f"⛔️ بلاک: {'بله' if u['is_blocked'] else 'خیر'}")
     lines.append(f"📊 مصرف: {fmt_bytes(u['used_bytes'])} / {fmt_bytes(u['quota_bytes'])}")
+    lines.append(f"🟢 وضعیت: {'آنلاین' if is_online(u) else 'آفلاین'} · 🐌 سقف فعلی: {kb_speed(speed_cap_kbps())}")
     lines.append(f"📅 اولین بازدید: {seen_short(u.get('created_at'))} · آخرین: {seen_short(u.get('last_seen'))}")
     lines.append("")
     for label, key in DETAIL_KEYS:
@@ -664,19 +698,46 @@ async def ua_device(msg: Message, state: FSMContext):
     await state.clear()
 
 # --- Settings ---
+def kb_speed(value):
+    """"1536" reads much better as "1.5 MB/s" on a speed control."""
+    try:
+        kbps = int(value)
+    except (TypeError, ValueError):
+        return str(value)
+    if kbps <= 0:
+        return "بدون سقف"
+    if kbps < 1024:
+        return f"{kbps} KB/s"
+    return f"{kbps / 1024:.1f} MB/s"
+
+
+def theme_label(key):
+    for name, label in THEMES:
+        if name == key:
+            return label
+    return key or "aurora"
+
+
 def settings_menu():
     s = all_settings()
+    fair = fairness_summary()
     kb = [
         [InlineKeyboardButton(text=f"حجم پیش‌فرض: {s.get('default_quota_gb','5')} GB", callback_data="set:default_quota_gb")],
         [InlineKeyboardButton(text=f"نام اپ: {s.get('app_name','MITARSOM VPN')}", callback_data="set:app_name")],
         [InlineKeyboardButton(text=f"پشتیبانی: {s.get('support_username','-') or '-'}", callback_data="set:support_username")],
         [InlineKeyboardButton(text=f"کانال اجباری: {s.get('force_join_channel','-') or '-'}", callback_data="set:force_join_channel")],
         [InlineKeyboardButton(text=f"قفل با احضای عضویت: {'✅ روشن' if s.get('verify_join','1') == '1' else '❌ خاموش'}", callback_data="toggle:verify_join")],
-        [InlineKeyboardButton(text=f"🎨 تم برنامه: {s.get('app_theme','aurora')}", callback_data="theme:pick")],
+        [InlineKeyboardButton(text=f"🎨 تم برنامه: {theme_label(s.get('app_theme','aurora'))}", callback_data="theme:pick")],
         [InlineKeyboardButton(text="⬆️ نویگیشن بالا", callback_data="nav:top"),
          InlineKeyboardButton(text="⬇️ نویگیشن پایین", callback_data="nav:bottom")],
         [InlineKeyboardButton(text="📣 نوتیفیکیشن برای همه", callback_data="bc:send"),
-         InlineKeyboardButton(text="🔐 تست قفل کانال", callback_data="lock:probe")],
+         InlineKeyboardButton(text="🗂 اطلاعیه‌ها", callback_data="bc:list")],
+        [InlineKeyboardButton(text="🔐 تست قفل کانال", callback_data="lock:probe")],
+        [InlineKeyboardButton(text=f"⚖️ محدودیت سرعت: {'✅ فعال' if fair['enabled'] else '❌ خاموش'}", callback_data="toggle:fair_mode")],
+        [InlineKeyboardButton(text=f"پهنای لینک: {kb_speed(fair['capacity'])}", callback_data="set:link_capacity_kbps")],
+        [InlineKeyboardButton(text=f"سقف هر کاربر: {kb_speed(fair['ceiling'])}", callback_data="set:max_speed_kbps"),
+         InlineKeyboardButton(text=f"کف: {kb_speed(fair['floor'])}", callback_data="set:min_speed_kbps")],
+        [InlineKeyboardButton(text=f"🟢 الان آنلاین: {fair['online']} · سهم هرکس: {kb_speed(fair['cap'])}", callback_data="fair:view")],
         [InlineKeyboardButton(text=f"نگهداری: {s.get('maintenance','0')}", callback_data="set:maintenance")],
         [InlineKeyboardButton(text=f"زبان پیش‌فرض: {s.get('default_lang','fa')}", callback_data="set:default_lang")],
         [InlineKeyboardButton(text="⬅️ بازگشت", callback_data="m:main")],
@@ -711,9 +772,15 @@ async def cb_set_key(cb: CallbackQuery, state: FSMContext):
         "force_join_channel": "کانال اجباری (@channel) یا '-' / Force join channel:",
         "maintenance": "حالت نگهداری؟ 0 یا 1 / Maintenance? 0 or 1:",
         "default_lang": "زبان پیش‌فرض fa یا en / Default lang fa or en:",
+        "link_capacity_kbps": "کل پهنای لینک چقدر است؟ (KB/s، عدد خالی) / Total link capacity in KB/s:",
+        "max_speed_kbps": "سقف سرعت هر کاربر (KB/s). برای حذف سقف '-' بفرستید / Per-user ceiling in KB/s:",
+        "min_speed_kbps": "حداقل سرعتی که به هر کاربر می‌ماند (KB/s) / Per-user floor in KB/s:",
     }
     await cb.message.edit_text(prompts.get(key, f"Send value for {key}:"), reply_markup=back_menu("m:settings"))
     await cb.answer()
+
+
+NUMERIC_KEYS = {"link_capacity_kbps", "max_speed_kbps", "min_speed_kbps", "default_quota_gb"}
 
 @router.message(SettingsEdit.value)
 async def set_value(msg: Message, state: FSMContext):
@@ -722,9 +789,40 @@ async def set_value(msg: Message, state: FSMContext):
     key = data["key"]
     val = msg.text.strip()
     if val == "-": val = ""
+    if key in NUMERIC_KEYS:
+        if not val.isdigit():
+            return await msg.answer("فقط عدد صحیح بفرستید (بدون واحد). / Whole number please.")
+        set_setting(key, str(int(val)))
+        await state.clear()
+        fresh = fairness_summary()
+        return await msg.answer(
+            f"✅ ذخیره شد / Saved: {key} = {val}\n\n"
+            f"الان آنلاین: {fresh['online']} · سهم هر کاربر: {kb_speed(fresh['cap'])}",
+            reply_markup=settings_menu(),
+        )
     set_setting(key, val)
     await state.clear()
     await msg.answer(f"✅ ذخیره شد / Saved: {key} = {val}", reply_markup=settings_menu())
+
+
+@router.callback_query(F.data == "fair:view")
+async def cb_fair_view(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    f = fairness_summary()
+    text = (
+        "⚖️ <b>محدودیت منصفانه سرعت / Fair speed cap</b>\n\n"
+        f"وضعیت: <b>{'فعال ✅' if f['enabled'] else 'خاموش ❌'}</b>\n"
+        f"کاربران آنلاین (تا {f['window']} ثانیه پیش): <b>{f['online']}</b>\n"
+        f"پهنای کل لینک: <b>{kb_speed(f['capacity'])}</b>\n"
+        f"سقف هر کاربر: <b>{kb_speed(f['ceiling'])}</b>\n"
+        f"کف هر کاربر: <b>{kb_speed(f['floor'])}</b>\n\n"
+        f"➡️ در این لحظه به هر کاربر <b>{kb_speed(f['cap'])}</b> (down و up جدا) داده می‌شود.\n\n"
+        "فرمول: پهنای لینک تقسیم بر تعداد آنلاین‌ها، بین کف و سقف.\n"
+        "عدد <b>0</b> در «سقف هر کاربر» یعنی بدون سقف.\n"
+        "اگر «محدودیت سرعت» خاموش باشد، اپ هیچ محدودیتی اعمال نمی‌کند."
+    )
+    await cb.message.edit_text(text, reply_markup=back_menu("m:settings"), parse_mode="HTML")
+    await cb.answer()
 
 # --- Theme / Nav / Broadcast ---
 def theme_menu():
@@ -802,25 +900,43 @@ async def bc_text(msg: Message, state: FSMContext):
 async def bc_url(msg: Message, state: FSMContext, bot: Bot):
     if not admin_only(msg.from_user.id): return
     data = await state.get_data()
+    text = (data.get("text") or "").strip()
     url = (msg.text or "").strip()
     if url == "-":
         url = ""
-    try:
-        nid = int(get_setting("broadcast_id", "0") or 0) + 1
-    except ValueError:
-        nid = 1
-    set_setting("broadcast_id", str(nid))
-    set_setting("broadcast_text", data.get("text", ""))
-    set_setting("broadcast_url", url)
     await state.clear()
+    if not text:
+        return await msg.answer("متن خالی بود؛ اطلاعیه‌ای ثبت نشد. / Empty text, nothing saved.",
+                                reply_markup=settings_menu())
+    nid = add_notice(text, url)
     await msg.answer(
-        f"✅ نوتیفیکیشن شماره {nid} ثبت شد و در اپ به همه کاربران نشان داده می‌شود.\n\n"
-        f"{data.get('text','')}\n\n📤 در حال ارسال تلگرامی به کاربران متصل..."
+        f"✅ اطلاعیه شماره {nid} ثبت شد و در اپ به همه کاربران نشان داده می‌شود.\n\n"
+        f"{text}\n\n📤 در حال ارسال تلگرامی به کاربران متصل..."
     )
-    asyncio.create_task(deliver_broadcast(bot, msg.from_user.id, data.get("text", ""), url))
+    asyncio.create_task(deliver_broadcast(bot, msg.from_user.id, nid, text, url))
 
 
-async def deliver_broadcast(bot: Bot, admin_id: int, text: str, url: str):
+@router.callback_query(F.data == "bc:list")
+async def cb_bc_list(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    notices = list_notices(10)
+    if not notices:
+        await cb.message.edit_text("هنوز اطلاعیه‌ای ارسال نشده. / No notices yet.", reply_markup=back_menu("m:settings"))
+        return await cb.answer()
+    lines = ["🗂 <b>آخرین اطلاعیه‌ها</b>\n"]
+    for n in notices:
+        d = notice_delivery(n["id"])
+        shown = n["created_at"].replace("T", " ").split(".")[0] if n.get("created_at") else "-"
+        lines.append(f"<b>#{n['id']}</b> · {shown}")
+        lines.append(f"   {(n['body'] or '')[:90]}{'…' if len(n['body'] or '') > 90 else ''}")
+        lines.append(f"   👁 در اپ دیده: <b>{d['seen']}</b>/{d['devices']} · 📨 تلگرام: <b>{d['tg_sent']}</b>"
+                     + (f" · ⛔️ {d['tg_failed']}" if d["tg_failed"] else ""))
+        lines.append("")
+    await cb.message.edit_text("\n".join(lines)[:3900], reply_markup=back_menu("m:settings"), parse_mode="HTML")
+    await cb.answer()
+
+
+async def deliver_broadcast(bot: Bot, admin_id: int, notice_id: int, text: str, url: str):
     """Telegram is the only channel that reaches a closed app, so push the notice there too."""
     kb = None
     if url:
@@ -834,7 +950,8 @@ async def deliver_broadcast(bot: Bot, admin_id: int, text: str, url: str):
         except Exception:
             failed += 1
         await asyncio.sleep(0.05)
-    result = f"📣 ارسال تلگرامی: {sent} ارسال شد"
+    record_notice_push(notice_id, sent, failed)
+    result = f"📣 اطلاعیه #{notice_id} · ارسال تلگرامی: {sent} ارسال شد"
     if failed:
         result += f" · {failed} ناموفق (کاربر ربات را بلاک کرده)"
     if sent == 0:
@@ -890,7 +1007,7 @@ async def main():
     init_db()
     # ensure owner in admins table optionally
     bot = Bot(token=BOT_TOKEN)
-    dp = Dispatcher(storage=MemoryStorage())
+    dp = Dispatcher(storage=SqliteStorage())
     dp.include_router(router)
     dp.startup.register(on_startup)
     await dp.start_polling(bot)
