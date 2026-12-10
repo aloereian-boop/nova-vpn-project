@@ -1,6 +1,7 @@
 import os
 import json
 import asyncio
+import zipfile
 import logging
 from datetime import datetime
 from dotenv import load_dotenv
@@ -25,8 +26,16 @@ from db import (
     count_online, speed_cap_kbps, fairness_summary, online_window_s,
     add_notice, list_notices, latest_notice, notice_delivery, record_notice_push,
 
-    list_crashes, crash_stats, clear_crashes,)
+    list_crashes, crash_stats, clear_crashes,
+    UI_STRING_KEYS, WHEEL_DEFAULTS, STICKER_SLOTS, SLOT_RE,
+    get_ui_strings, set_ui_string, delete_ui_string, clear_ui_strings, get_ui_stickers,
+    upsert_ui_sticker, delete_ui_sticker,
+    wheel_all, wheel_segments, upsert_wheel_prize, list_spins,
+    add_panel, list_panels, get_panel, update_panel, delete_panel,
+    list_endpoints, get_endpoint,
+    wipe_users_keep_latest, sticker_dir,)
 from api import create_api_app, set_bot, channel_handle
+import panel
 from fsm_store import SqliteStorage
 
 logging.basicConfig(level=logging.INFO)
@@ -108,6 +117,29 @@ class NavEdit(StatesGroup):
 class Broadcast(StatesGroup):
     text = State()
     url = State()
+
+class PanelAdd(StatesGroup):
+    name = State()
+    url = State()
+    username = State()
+    password = State()
+    protocol = State()
+
+class PanelTest(StatesGroup):
+    device_id = State()
+
+class WheelPrize(StatesGroup):
+    label = State()
+    emoji = State()
+    kind = State()
+    amount = State()
+    weight = State()
+
+class StrEdit(StatesGroup):
+    value = State()
+
+class StickerWait(StatesGroup):
+    slot = State()
 
 # --- Helpers ---
 def fmt_bytes(n):
@@ -527,6 +559,7 @@ def users_menu():
         [InlineKeyboardButton(text="🎛 تنظیم حجم کاربر / Set quota", callback_data="usr:setquota")],
         [InlineKeyboardButton(text="♻️ ریست مصرف / Reset usage", callback_data="usr:reset")],
         [InlineKeyboardButton(text="⛔️ بلاک/آن‌بلاک / Block-Unblock", callback_data="usr:block")],
+        [InlineKeyboardButton(text="🧹 پاک کردن همه کاربران به‌جز آخرین", callback_data="usr:nuke")],
         [InlineKeyboardButton(text="⬅️ بازگشت", callback_data="m:main")],
     ]
     return InlineKeyboardMarkup(inline_keyboard=kb)
@@ -678,6 +711,11 @@ async def sq_gb(msg: Message, state: FSMContext):
         await state.clear()
         return await msg.answer("کاربر پیدا نشد / User not found.", reply_markup=users_menu())
     set_user_quota(device_id, gb)
+    try:
+        # the admin's volume change must reach the user's own panel client too
+        await panel.sync_quota(device_id)
+    except Exception:
+        pass
     await state.clear()
     await msg.answer(f"✅ حجم تنظیم شد / Quota set: {gb} GB for {device_id}", reply_markup=users_menu())
 
@@ -838,6 +876,96 @@ CATEGORIES = {
             ("btn", "crash:view", "🐞 گزارش خرابی اپ", None, "crash"),
         ],
     },
+    "panel": {
+        "label": "🖥 پنل 3x-ui / Private clients",
+        "header": "🖥 <b>پنل 3x-ui و سرور اختصاصی</b>\nبا وارد کردن آدرس + یوزرنیم + پسورد پنل 3x-ui، هر کاربر کلاینت <b>اختصاصی خودش</b> را روی پنل می‌گیرد. مدارک پنل فقط پیش سرور می‌ماند؛ کاربر هرگز لینک یا رمز پنل را نمی‌بیند.",
+        "items": [
+            ("toggle", "panel_enabled", "🖥 فعال‌سازی پنل",
+             "روشن = ساخت خودکار کلاینت اختصاصی برای کاربران. خاموش = همه‌چیز مثل قبل، بدون پنل."),
+            ("set", "panel_server_host", "🌐 آدرس اتصال کاربران",
+             "آدرس/IP که گوشی‌ها با آن به سرور وصل می‌شوند (نه آدرس پنل مدیریت!). مثال: 5.1.2.3 یا vpn.example.com"),
+            ("set", "panel_limit_ip", "👤 محدودیت IP کلاینت",
+             "هر کلاینت چند IP هم‌زمان حق داشته باشد (عدد خالی). پیشنهاد: 1"),
+            ("toggle", "panel_auto_assign", "⚙️ واگذاری خودکار",
+             "روشن = هر بار که کاربری حجم می‌گیرد (گردونه، تبلیغ، جایزه اول) حجم روی کلاینت اختصاصی‌اش هم اعمال می‌شود."),
+            ("btn", "pnl:add", "➕ افزودن پنل",
+             "ویزارد: نام ← آدرس ← یوزرنیم ← پسورد ← پروتکل ← انتخاب inbound از روی پنل."),
+            ("btn", "pnl:test", "🔌 تست اتصال",
+             "همین حالا وارد پنل‌ها می‌شود و تعداد inboundها را نشان می‌دهد."),
+            ("btn", "pnl:list", "📋 لیست پنل‌ها",
+             "نمایش با رمز ماسک‌شده + دکمه حذف.", "panels"),
+            ("btn", "pnl:testdev", "🧪 ساخت اکانت تست",
+             "با یک device_id آزمایش می‌کند کلاینت اختصاصی درست ساخته می‌شود."),
+            ("btn", "pnl:eps", "📄 کلاینت‌های ساخته‌شده",
+             "۱۵ کلاینت آخرِ user_endpoints با وضعیت همگام‌سازی.", "eps"),
+        ],
+    },
+    "wheel": {
+        "label": "🎡 گردونه شانس / Wheel",
+        "header": "🎡 <b>گردونه جایزه</b>\nهر کاربر به‌صورت پیش‌فرض هر ۴۸ ساعت یک بار می‌چرخاند. قرعه‌کشی سمت سرور است. جایزه حجمی روی کلاینت اختصاصی کاربر هم اعمال می‌شود.",
+        "items": [
+            ("toggle", "wheel_enabled", "🎡 فعال بودن گردونه",
+             "خاموش = صفحه گردونه در اپ غیرفعال و پاسخ spin می‌شود «off»."),
+            ("toggle", "claim_guard", "🛡 پاسداری جایزه نصب اول",
+             "روشن = جایزه حجم نصب اول (fp) فقط یک بار به هر اثر انگشت دستگاه داده می‌شود؛ پاک کردن داده یا نصب مجدد فایده ندارد. خاموش = رفتار قدیمی."),
+            ("set", "wheel_cooldown_h", "⏱ فاصله دو چرخش",
+             "هر چند ساعت یک بار کاربر می‌تواند بچرخاند (عدد خالی). پیش‌فرض 48."),
+            ("set", "first_claim_gb", "🎁 حجم نصب اول",
+             "چند گیگابایت به اولین نصب هر دستگاه (عدد اعشاری مجاز). پیش‌فرض 1"),
+            ("set", "ad_reward_gb", "📺 جایزه هر تبلیغ",
+             "به ازای تماشای کامل یک تبلیغ فول‌اسکرین چند گیگ حجم داده می‌شود (اعشاری مجاز). پیش‌فرض 1"),
+            ("set", "ad_reward_daily_cap", "🚦 سقف روزانه تبلیغ",
+             "هر دستگاه حداکثر چند جایزه تبلیغ در روز بگیرد (عدد خالی، 0 = نامحدود). پیش‌فرض 3"),
+            ("set", "ad_reward_min_ms", "⏳ حداقل زمان تماشا",
+             "تبلیغ باید دست‌کم چند میلی‌ثانیه باز مانده باشد تا جایزه بگیرد. پیش‌فرض 12000"),
+            ("btn", "whl:edit", "🎯 ویرایش ۸ خانهٔ گردونه",
+             "متن، ایموجی، نوع جایزه (حجم/روز/اختصاصی/پوچ)، مقدار و شانس هر خانه."),
+            ("btn", "whl:last", "🧾 آخرین چرخش‌ها",
+             "۱۵ چرخش اخیر کاربران با خانه‌ای که آمده."),
+        ],
+    },
+    "strings": {
+        "label": "✍️ متن‌های اپ / App texts",
+        "header": "✍️ <b>متن‌های برنامه</b>\nهر دکمه و برچسب اپ را از همین‌جا عوض کنید؛ بدون نیاز به APK جدید، با همگام‌سازی اپ اعمال می‌شود.",
+        "items": [
+            ("btn", "str:list", "📝 ویرایش متن‌ها",
+             "لیست همهٔ کلیدهای متن با مقدار فعلی؛ روی هرکدام بزنید و متن جدید بفرستید.", "strcount"),
+            ("btn", "str:reset", "♻️ بازگردانی همه",
+             "همهٔ متن‌های دست‌نویس پاک می‌شوند و اپ به متن‌های پیش‌فرض خودش برمی‌گردد."),
+        ],
+    },
+    "stickers": {
+        "label": "😊 ایموجی و استیکر / Stickers",
+        "header": ("😊 <b>ایموجی و استیکر اپ</b>\n"
+                   "روی خانه‌ای بزنید، بعد یک <b>استیکر متحرک تلگرام (TGS)</b> یا "
+                   "<b>ایموجی پرمیوم</b> بفرستید؛ ربات آن را به Lottie تبدیل می‌کند و زنده در اپ جایگزین می‌شود — "
+                   "بدون ساخت APK جدید. هر خانه فقط یک استیکر دارد، پس دو جای برنامه یکی نمی‌شوند."),
+        "items": [
+            ("btn", "stk:header", "🖼 هدر برنامه", "ایموجی کنار نام آینده VPN."),
+            ("btn", "stk:power_on", "🟢 دکمه وصل", "استیکر وسط دایره وقتی وصل هستید."),
+            ("btn", "stk:power_off", "🔴 دکمه قطع", "استیکر وسط دایره وقتی قطع هستید."),
+            ("btn", "stk:splash", "🚀 صفحه شروع", "استیکر اسپلش."),
+            ("btn", "stk:wheel", "🎡 گردونه", "استیکر صفحه گردونه."),
+            ("btn", "stk:prize", "🏆 جایزه", "استیکر پنجره جایزه."),
+            ("btn", "stk:test", "🧪 نوار پایین: تست", "آیکن تست سرعت."),
+            ("btn", "stk:volume", "🎁 نوار پایین: حجم", "آیکن افزودن حجم."),
+            ("btn", "stk:channel", "📣 نوار پایین: کانال", "آیکن کانال تلگرام."),
+            ("btn", "stk:ad", "🪙 نوار پایین: تبلیغ", "آیکن تبلیغ جایزه‌دار."),
+            ("btn", "stk:servers", "🖥 منو: سرورها", "آیکن ردیف سرورها."),
+            ("btn", "stk:themes", "🎨 منو: تم‌ها", "آیکن ردیف پوسته‌ها."),
+            ("btn", "stk:usage", "📊 منو: مصرف", "آیکن ردیف مصرف."),
+            ("btn", "stk:about", "📝 منو: درباره", "آیکن ردیف درباره."),
+            ("btn", "stk:support", "🛟 منو: پشتیبانی", "آیکن ردیف پشتیبانی."),
+            ("btn", "stk:exit", "🦆 منو: خروج", "آیکن ردیف خروج."),
+            ("btn", "stk:del:header", "🗑 حذف هدر", None),
+            ("btn", "stk:del:power_on", "🗑 حذف دکمه وصل", None),
+            ("btn", "stk:del:power_off", "🗑 حذف دکمه قطع", None),
+            ("btn", "stk:del:splash", "🗑 حذف اسپلش", None),
+            ("btn", "stk:del:wheel", "🗑 حذف گردونه", None),
+            ("btn", "stk:del:prize", "🗑 حذف جایزه", None),
+            ("btn", "stk:clearall", "🧹 حذف همه استیکرها", "همهٔ استیکرهای دست‌نویس پاک می‌شوند."),
+        ],
+    },
 }
 
 
@@ -873,6 +1001,20 @@ def _dyn_label(kind, key, s, fair, crashes):
         return f"🔰 کف کاربر: {kb_speed(fair['floor'])}"
     if key == "online_window_s":
         return f"🕐 پنجره آنلاین: {online_window_text()}"
+    if key == "wheel_cooldown_h":
+        return f"⏱ فاصله دو چرخش: {s.get('wheel_cooldown_h', '48')} ساعت"
+    if key == "first_claim_gb":
+        return f"🎁 حجم نصب اول: {s.get('first_claim_gb', '1')} GB"
+    if key == "ad_reward_gb":
+        return f"📺 جایزه هر تبلیغ: {s.get('ad_reward_gb', '1')} GB"
+    if key == "ad_reward_daily_cap":
+        return f"🚦 سقف روزانه تبلیغ: {s.get('ad_reward_daily_cap', '3')}"
+    if key == "ad_reward_min_ms":
+        return f"⏳ حداقل زمان تماشا: {s.get('ad_reward_min_ms', '12000')} ms"
+    if key == "panel_server_host":
+        return f"🌐 آدرس اتصال کاربران: {s.get('panel_server_host') or 'تنظیم نشده ⚠️'}"
+    if key == "panel_limit_ip":
+        return f"👤 محدودیت IP هر کلاینت: {s.get('panel_limit_ip', '1')}"
     return f"{key}: {s.get(key, '-') or '-'}"
 
 
@@ -893,6 +1035,12 @@ def _btn_text(bkey, s, fair, crashes):
         return "📣 نوشتن و ارسال نوتیف برای همه"
     if bkey == "bclist":
         return "🗂 لیست اطلاعیه‌ها و آمار دیده‌شدن"
+    if bkey == "panels":
+        return f"📋 لیست پنل‌ها: {len(list_panels())} پنل"
+    if bkey == "eps":
+        return f"📄 کلاینت‌های اختصاصی: {len(list_endpoints(200))} مورد"
+    if bkey == "strcount":
+        return f"📝 ویرایش متن‌ها ({len(get_ui_strings())} متن دست‌نویس)"
     return bkey
 
 
@@ -1014,6 +1162,13 @@ async def cb_set_key(cb: CallbackQuery, state: FSMContext):
         "online_window_s": "پنجره آنلاین (ثانیه، عدد بین 15 تا 3600). مثال: 120",
         "notice_title": "تیتری که بالای نوتیف اطلاعیه‌ها روی گوشی نوشته می‌شود.\nمثال: اطلاعیه",
         "notif_title": "تیتر نوتیفیکیشن‌های اتصال/قطع VPN روی گوشی.\nمثال: Ayande VPN",
+        "wheel_cooldown_h": "هر چند ساعت یک‌بار کاربر می‌تواند گردونه را بچرخاند (عدد خالی).\nپیش‌فرض: 48",
+        "first_claim_gb": "حجم جایزه نصب اول به گیگابایت (اعشاری مجاز، مثال: 1 یا 0.5).",
+        "ad_reward_gb": "جایزه هر تماشای کامل تبلیغ فول‌اسکرین به گیگابایت (اعشاری مجاز).",
+        "ad_reward_daily_cap": "سقف تعداد جایزه تبلیغ برای هر دستگاه در روز (عدد خالی، 0 = نامحدود).",
+        "ad_reward_min_ms": "حداقل میلی‌ثانیه‌ای که تبلیغ باید باز باشد تا جایزه تعلق بگیرد. مثال: 12000",
+        "panel_server_host": "آدرس/IP که گوشی کاربران با آن به سرور وصل می‌شود (آدرس پنل مدیریت نه!).\nمثال: 5.1.2.3 یا vpn.example.com",
+        "panel_limit_ip": "تعداد IP هم‌زمان مجاز برای هر کلاینت اختصاصی (عدد خالی). پیشنهاد: 1",
     }
     cur = get_setting(key, "")
     head = f"مقدار فعلی: <code>{cur or '-'}</code>\n\n"
@@ -1023,7 +1178,10 @@ async def cb_set_key(cb: CallbackQuery, state: FSMContext):
     await cb.answer()
 
 
-NUMERIC_KEYS = {"link_capacity_kbps", "max_speed_kbps", "min_speed_kbps", "default_quota_gb", "online_window_s"}
+NUMERIC_KEYS = {"link_capacity_kbps", "max_speed_kbps", "min_speed_kbps", "default_quota_gb",
+                "online_window_s", "wheel_cooldown_h", "ad_reward_daily_cap", "ad_reward_min_ms",
+                "panel_limit_ip"}
+FLOAT_KEYS = {"first_claim_gb", "ad_reward_gb"}
 
 
 def normalize_handle(raw):
@@ -1086,6 +1244,16 @@ async def set_value(msg: Message, state: FSMContext):
         await done()
         return await msg.answer(f"✅ ذخیره شد: کاربری تا {n} ثانیه پیش آنلاین حساب می‌شود.",
                                 reply_markup=markup)
+    if key in FLOAT_KEYS:
+        try:
+            fnum = float(raw)
+        except ValueError:
+            return await msg.answer("یک عدد (مثلاً 1 یا 0.5) بفرستید. / Number please.")
+        if not 0 <= fnum <= 1000:
+            return await msg.answer("مقدار باید بین 0 تا 1000 باشد. دوباره بفرستید.")
+        set_setting(key, str(fnum))
+        await done()
+        return await msg.answer(f"✅ ذخیره شد: {key} = {fnum}", reply_markup=markup)
     val = raw
     if val == "-": val = ""
     if key in NUMERIC_KEYS:
@@ -1319,7 +1487,497 @@ async def cb_lock_probe(cb: CallbackQuery, bot: Bot, state: FSMContext):
     await cb.message.edit_text("\n".join(lines), reply_markup=await settings_back(state), parse_mode="HTML")
     await cb.answer()
 
+# --- Users: one-button cleanup ---
+@router.callback_query(F.data == "usr:nuke")
+async def cb_usr_nuke(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    total = count_users()
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=f"⚠️ بله، {max(0, total - 1)} کاربر حذف شود", callback_data="usr:nuke:yes")],
+        [InlineKeyboardButton(text="انصراف", callback_data="m:users")],
+    ])
+    await cb.message.edit_text(
+        f"🧹 <b>پاک کردن همه کاربران به‌جز آخرین</b>\n\n"
+        f"الان {total} کاربر ثبت شده. با تأیید، همه به‌جز <b>جدیدترین</b> کاربر حذف می‌شوند؛ "
+        "به‌همراه لاگ مصرف، اطلاعیه‌های دیده‌شده و کلاینت‌های اختصاصی ساخته‌شده روی پنل.\n"
+        "این کار برگشت‌پذیر نیست.",
+        reply_markup=kb, parse_mode="HTML")
+    await cb.answer()
+
+@router.callback_query(F.data == "usr:nuke:yes")
+async def cb_usr_nuke_yes(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    res = wipe_users_keep_latest()
+    kept = f"<code>{res['kept'][:14]}</code>" if res["kept"] else "کاربری وجود ندارد"
+    await cb.message.edit_text(
+        f"🧹 انجام شد: {res['deleted']} کاربر حذف شد.\nمانده: {kept}",
+        reply_markup=users_menu(), parse_mode="HTML")
+    await cb.answer("Done")
+
+# --- 3x-ui panel wizard ---
+@router.callback_query(F.data == "pnl:add")
+async def cb_pnl_add(cb: CallbackQuery, state: FSMContext):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    await state.set_state(PanelAdd.name)
+    await cb.message.edit_text("🖥 نام پنل را بفرستید (مثلاً «سرور آلمان»):", reply_markup=back_menu("cfg:panel"))
+    await cb.answer()
+
+@router.message(PanelAdd.name)
+async def pnl_name(msg: Message, state: FSMContext):
+    if not admin_only(msg.from_user.id): return
+    await state.update_data(name=(msg.text or "").strip() or "panel")
+    await state.set_state(PanelAdd.url)
+    await msg.answer("🌐 آدرس کامل پنل مدیریت 3x-ui را بفرستید (با http/https):\nمثال: https://5.5.5.5:2054/path")
+
+@router.message(PanelAdd.url)
+async def pnl_url(msg: Message, state: FSMContext):
+    if not admin_only(msg.from_user.id): return
+    raw = (msg.text or "").strip().rstrip("/")
+    if not raw.startswith(("http://", "https://")):
+        return await msg.answer("آدرس باید با http:// یا https:// شروع شود. دوباره بفرستید.")
+    await state.update_data(url=raw)
+    await state.set_state(PanelAdd.username)
+    await msg.answer("👤 نام کاربری پنل را بفرستید:")
+
+@router.message(PanelAdd.username)
+async def pnl_user(msg: Message, state: FSMContext):
+    if not admin_only(msg.from_user.id): return
+    await state.update_data(username=(msg.text or "").strip())
+    await state.set_state(PanelAdd.password)
+    await msg.answer("🔑 رمز عبور پنل را بفرستید (فقط پیش سرور می‌ماند و به کاربران نشان داده نمی‌شود):")
+
+@router.message(PanelAdd.password)
+async def pnl_pw(msg: Message, state: FSMContext):
+    if not admin_only(msg.from_user.id): return
+    await state.update_data(password=(msg.text or "").strip())
+    await state.set_state(PanelAdd.protocol)
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="VLESS", callback_data="pproto:vless"),
+         InlineKeyboardButton(text="VMESS", callback_data="pproto:vmess")],
+        [InlineKeyboardButton(text="TROJAN", callback_data="pproto:trojan")],
+        [InlineKeyboardButton(text="⬅️ انصراف", callback_data="cfg:panel")],
+    ])
+    await msg.answer("📡 پروتکل پیش‌فرض کلاینت‌ها؟", reply_markup=kb)
+
+@router.callback_query(PanelAdd.protocol, F.data.startswith("pproto:"))
+async def pnl_proto(cb: CallbackQuery, state: FSMContext):
+    if not admin_only(cb.from_user.id): return
+    proto = cb.data.split(":", 1)[1].lower()
+    data = await state.get_data()
+    await state.clear()
+    pid = add_panel(data.get("name", "panel"), data.get("url", ""), data.get("username", ""),
+                    data.get("password", ""), protocol=proto)
+    okl, obj = await panel.list_inbounds(data.get("url", ""), data.get("username", ""), data.get("password", ""))
+    if not okl:
+        await cb.message.edit_text(
+            f"⚠️ پنل «{data.get('name')}» ذخیره شد اما اتصال برقرار نشد:\n<code>{obj}</code>\n\n"
+            "با «🔌 تست اتصال» دوباره امتحان کنید؛ inbound را هم می‌توانید بعداً ست کنید.",
+            reply_markup=settings_menu("panel"), parse_mode="HTML")
+        return await cb.answer("Saved, but login failed")
+    match = next((r for r in obj if r["protocol"] == proto), obj[0] if obj else None)
+    if match:
+        update_panel(pid, inbound_id=match["id"], port=match["port"] or 0)
+    kb = [[InlineKeyboardButton(text=f"#{r['id']} {r['remark'] or r['protocol']}:{r['port']}",
+                                callback_data=f"pnl:pick:{pid}:{r['id']}")] for r in obj[:12]]
+    kb.append([InlineKeyboardButton(text="⬅️ همین کافیه، ذخیره شد", callback_data="cfg:panel")])
+    text = (f"✅ پنل «{data.get('name')}» وصل شد — {len(obj)} inbound.\n"
+            f"🎯 inbound خودکار: #{match['id']} {match['remark']} (انتخاب‌شده)\n"
+            "اگر خانه دیگری را می‌خواهید از لیست بزنید:")
+    await cb.message.edit_text(text[:3900], reply_markup=InlineKeyboardMarkup(inline_keyboard=kb))
+    await cb.answer("Panel saved")
+
+@router.callback_query(F.data.startswith("pnl:pick:"))
+async def pnl_pick(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    _, _, pid, iid = cb.data.split(":")
+    update_panel(int(pid), inbound_id=int(iid))
+    await cb.answer("Inbound انتخاب شد")
+    await cb.message.edit_text(f"✅ inbound #{iid} برای پنل #{pid} ذخیره شد.",
+                               reply_markup=settings_menu("panel"))
+
+def pnl_list_view():
+    ps = list_panels()
+    if not ps:
+        return ("📋 هیچ پنلی ثبت نشده. با «➕ افزودن پنل» شروع کنید.",
+                InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="➕ افزودن پنل", callback_data="pnl:add")],
+                    [InlineKeyboardButton(text="⬅️ بازگشت", callback_data="cfg:panel")]]))
+    lines = ["📋 <b>پنل‌های 3x-ui</b> (رمزها ماسک است؛ فقط پیش سرور می‌ماند)\n"]
+    kb = []
+    for p in ps:
+        mark = "✅" if p["enabled"] else "❌"
+        lines.append(f"{mark} <b>#{p['id']} {p['name']}</b> — <code>{p['base_url']}</code>\n"
+                     f"   👤 {p['username']} · 🔑 •••• · {p['protocol']} · inbound #{p['inbound_id'] or '-'}")
+        kb.append([InlineKeyboardButton(text=f"🗑 حذف #{p['id']} {p['name'][:14]}", callback_data=f"pnl:del:{p['id']}")])
+    kb.append([InlineKeyboardButton(text="➕ افزودن پنل", callback_data="pnl:add")])
+    kb.append([InlineKeyboardButton(text="⬅️ بازگشت", callback_data="cfg:panel")])
+    return ("\n".join(lines)[:3900], InlineKeyboardMarkup(inline_keyboard=kb))
+
+@router.callback_query(F.data == "pnl:list")
+async def cb_pnl_list(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    text, kb = pnl_list_view()
+    await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    await cb.answer()
+
+@router.callback_query(F.data.startswith("pnl:del:"))
+async def cb_pnl_del(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    delete_panel(int(cb.data.split(":")[2]))
+    text, kb = pnl_list_view()
+    await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    await cb.answer("Panel deleted")
+
+@router.callback_query(F.data == "pnl:test")
+async def cb_pnl_test(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    ps = list_panels()
+    if not ps:
+        return await cb.answer("پنلی ثبت نشده", show_alert=True)
+    await cb.message.edit_text("🔌 در حال تست اتصال...")
+    lines = [f"🔌 <b>تست اتصال به {len(ps)} پنل</b>", f"🖥 کلید اصلی پنل: {'روشن ✅' if get_setting('panel_enabled', '0') == '1' else 'خاموش ❌'}", ""]
+    for p in ps[:5]:
+        okl, obj = await panel.list_inbounds(p["base_url"], p["username"], p["password"])
+        if okl:
+            lines.append(f"✅ <b>{p['name']}</b> — ورود موفق · {len(obj)} inbound:")
+            for r in obj[:6]:
+                lines.append(f"   • #{r['id']} {r['remark'] or '-'} [{r['protocol']}:{r['port']}]")
+        else:
+            lines.append(f"⛔️ <b>{p['name']}</b> — <code>{obj}</code>")
+        lines.append("")
+    await cb.message.edit_text("\n".join(lines)[:3900], reply_markup=back_menu("cfg:panel"), parse_mode="HTML")
+    await cb.answer()
+
+@router.callback_query(F.data == "pnl:testdev")
+async def cb_pnl_testdev(cb: CallbackQuery, state: FSMContext):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    await state.set_state(PanelTest.device_id)
+    await cb.message.edit_text("🧪 یک device_id (واقعی یا آزمایشی) بفرستید تا کلاینت تستی ساخته شود:",
+                               reply_markup=back_menu("cfg:panel"))
+    await cb.answer()
+
+@router.message(PanelTest.device_id)
+async def pnl_testdev_msg(msg: Message, state: FSMContext):
+    if not admin_only(msg.from_user.id): return
+    dev = (msg.text or "").strip()
+    await state.clear()
+    if not dev:
+        return await msg.answer("device_id خالی بود.")
+    res = await panel.assign(dev, float(get_setting("first_claim_gb", "1") or 1), source="manual")
+    ep = get_endpoint(dev)
+    if res["endpoint"] in ("created", "exists"):
+        text = (f"✅ وضعیت: {res['endpoint']}\n📧 email: <code>{(ep or {}).get('email', '-')}</code>\n"
+                f"🔗 لینک (فقط برای شما؛ هرگز به کاربر داده نمی‌شود):\n<code>{(ep or {}).get('link', '-')}</code>")
+    else:
+        text = f"⛔️ نتیجه: {res['endpoint']} — {res['panel_error'] or 'بدون جزئیات'}"
+    await msg.answer(text, reply_markup=settings_menu("panel"), parse_mode="HTML")
+
+@router.callback_query(F.data == "pnl:eps")
+async def cb_pnl_eps(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    rows = list_endpoints(15)
+    if not rows:
+        await cb.message.edit_text("📄 هنوز کلاینت اختصاصی‌ای ساخته نشده.",
+                                   reply_markup=settings_menu("panel"))
+        return await cb.answer()
+    lines = ["📄 <b>کلاینت‌های اختصاصی ساخته‌شده (۱۵ مورد اخیر)</b>\n"]
+    for r in rows:
+        sync = "🔄 همگام" if r["synced"] else "⏳ نیازمند همگام‌سازی"
+        lines.append(f"• <code>{(r['device_id'] or '')[:10]}</code> · 📧 {r['email'] or '-'} · "
+                     f"🏷 {r['source']} · 📦 {fmt_bytes(r['granted_bytes'])} · {sync}\n   🕒 {seen_short(r.get('updated_at'))}")
+    await cb.message.edit_text("\n".join(lines)[:3900], reply_markup=back_menu("cfg:panel"), parse_mode="HTML")
+    await cb.answer()
+
+# --- Prize wheel admin ---
+WHEEL_KIND_FA = {"gb": "حجم", "days": "روز", "none": "پوچ", "endpoint": "سرور اختصاصی"}
+
+def wheel_edit_view():
+    rows = {r["slot"]: r for r in wheel_all()}
+    lines = ["🎯 <b>خانه‌های گردونه</b>",
+             "روی هر خانه بزنید: متن ← ایموجی ← نوع ← مقدار ← شانس. تا ۸ خانه.",
+             "اگر چیزی ست نکنید، ۸ خانه پیش‌فرض (با دو خانه پوچ) استفاده می‌شود.\n"]
+    kb = []
+    for slot, lb, em, kd, am, wt in WHEEL_DEFAULTS:
+        r = rows.get(slot)
+        if r:
+            amt = f" {r['amount']:g}" if r["kind"] in ("gb", "days") else ""
+            txt = f"{'✅' if r['enabled'] else '🚫'} {slot + 1}. {r['emoji']} {r['label']} ({WHEEL_KIND_FA.get(r['kind'], r['kind'])}{amt} · شانس {r['weight']})"
+        else:
+            txt = f"⚪ {slot + 1}. {em} {lb} (پیش‌فرض · {WHEEL_KIND_FA[kd]} · شانس {wt})"
+        lines.append(txt)
+        kb.append([InlineKeyboardButton(text=txt[:64], callback_data=f"whl:slot:{slot}")])
+    kb.append([InlineKeyboardButton(text="⬅️ بازگشت", callback_data="cfg:wheel")])
+    return ("\n".join(lines)[:3900], InlineKeyboardMarkup(inline_keyboard=kb))
+
+@router.callback_query(F.data == "whl:edit")
+async def cb_whl_edit(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    text, kb = wheel_edit_view()
+    await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    await cb.answer()
+
+@router.callback_query(F.data.startswith("whl:slot:"))
+async def cb_whl_slot(cb: CallbackQuery, state: FSMContext):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    slot = int(cb.data.split(":")[2])
+    cur = next((r for r in wheel_all() if r["slot"] == slot), None)
+    default = next((d for d in WHEEL_DEFAULTS if d[0] == slot), None)
+    await state.set_state(WheelPrize.label)
+    await state.update_data(slot=slot)
+    now = f"{cur['emoji']} {cur['label']}" if cur else (f"{default[1]} {default[2]} (پیش‌فرض)" if default else "-")
+    await cb.message.edit_text(f"🏷 خانه {slot + 1} — متن جدید جایزه را بفرستید (بدون ایموجی):\nمقدار فعلی: {now}")
+    await cb.answer()
+
+@router.message(WheelPrize.label)
+async def whl_label(msg: Message, state: FSMContext):
+    if not admin_only(msg.from_user.id): return
+    await state.update_data(label=(msg.text or "").strip()[:40] or "جایزه")
+    await state.set_state(WheelPrize.emoji)
+    await msg.answer("😀 یک ایموجی برای این خانه بفرستید (یا '-' برای 🎁):")
+
+@router.message(WheelPrize.emoji)
+async def whl_emoji(msg: Message, state: FSMContext):
+    if not admin_only(msg.from_user.id): return
+    raw = (msg.text or "").strip()
+    if raw == "-":
+        raw = "🎁"
+    await state.update_data(emoji=raw[:8])
+    await state.set_state(WheelPrize.kind)
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📦 حجم (GB)", callback_data="whlkind:gb"),
+         InlineKeyboardButton(text="📅 روز (مهلت)", callback_data="whlkind:days")],
+        [InlineKeyboardButton(text="🔗 سرور اختصاصی", callback_data="whlkind:endpoint"),
+         InlineKeyboardButton(text="🍂 پوچ", callback_data="whlkind:none")],
+    ])
+    await msg.answer("🎯 نوع جایزه این خانه؟", reply_markup=kb)
+
+@router.callback_query(WheelPrize.kind, F.data.startswith("whlkind:"))
+async def whl_kind(cb: CallbackQuery, state: FSMContext):
+    if not admin_only(cb.from_user.id): return
+    kind = cb.data.split(":", 1)[1]
+    await state.update_data(kind=kind)
+    await state.set_state(WheelPrize.amount)
+    if kind == "none":
+        await state.update_data(amount=0)
+        await state.set_state(WheelPrize.weight)
+        await cb.message.edit_text("⚖️ شانس این خانه (عدد 1 تا 1000)؟ هرچه بزرگ‌تر، بیشتر می‌آید.")
+    elif kind == "endpoint":
+        await state.update_data(amount=1)
+        await state.set_state(WheelPrize.weight)
+        await cb.message.edit_text("⚖️ شانس ساخت سرور اختصاصی (عدد 1 تا 1000)؟ (پیشنهاد: عدد کوچک)")
+    else:
+        unit = "گیگابایت حجم" if kind == "gb" else "روز اعتبار"
+        await cb.message.edit_text(f"💠 مقدار {unit} را عدد بفرستید (مثلاً 1 یا 3):")
+    await cb.answer()
+
+@router.message(WheelPrize.amount)
+async def whl_amount(msg: Message, state: FSMContext):
+    if not admin_only(msg.from_user.id): return
+    try:
+        amt = float((msg.text or "").strip())
+        if amt < 0 or amt > 1000:
+            raise ValueError
+    except ValueError:
+        return await msg.answer("عدد معتبر (0 تا 1000) بفرستید.")
+    await state.update_data(amount=amt)
+    await state.set_state(WheelPrize.weight)
+    await msg.answer("⚖️ شانس این خانه (عدد 1 تا 1000)؟")
+
+@router.message(WheelPrize.weight)
+async def whl_weight(msg: Message, state: FSMContext):
+    if not admin_only(msg.from_user.id): return
+    try:
+        wt = int((msg.text or "").strip())
+        if wt < 1 or wt > 1000:
+            raise ValueError
+    except ValueError:
+        return await msg.answer("عدد صحیح 1 تا 1000 بفرستید.")
+    data = await state.get_data()
+    await state.clear()
+    old = next((r for r in wheel_all() if r["slot"] == data["slot"]), None)
+    upsert_wheel_prize(data["slot"], data["label"], data["emoji"], data["kind"],
+                       data.get("amount", 0), wt, enabled=1 if not old else old["enabled"])
+    text, kb = wheel_edit_view()
+    await msg.answer(f"✅ خانه {int(data['slot']) + 1} ذخیره شد.", reply_markup=kb)
+
+@router.callback_query(F.data == "whl:last")
+async def cb_whl_last(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    rows = list_spins(15)
+    if not rows:
+        await cb.message.edit_text("🧾 هنوز چرخشی ثبت نشده.", reply_markup=back_menu("cfg:wheel"))
+        return await cb.answer()
+    lines = ["🧾 <b>۱۵ چرخش اخیر</b>\n"]
+    for r in rows:
+        lines.append(f"• <code>{(r['device_id'] or '')[:10]}</code> · خانه {int(r['slot']) + 1} "
+                     f"· {r['label']} ({WHEEL_KIND_FA.get(r['kind'], r['kind'])} {r['amount']:g}) · {seen_short(r.get('created_at'))}")
+    await cb.message.edit_text("\n".join(lines)[:3900], reply_markup=back_menu("cfg:wheel"), parse_mode="HTML")
+    await cb.answer()
+
+# --- App strings admin ---
+def str_list_view():
+    cur = get_ui_strings()
+    lines = ["✍️ <b>متن‌های برنامه</b>",
+             "روی کلید هر متن بزنید و جدیدش را بفرستید. '-' = بازگشت به پیش‌فرض خود اپ.\n"]
+    for key, fa, _ in UI_STRING_KEYS:
+        v = cur.get(key)
+        lines.append(f"<code>{key}</code> — {fa} — {v if v else '(پیش‌فرض اپ)'}")
+    kb, row = [], []
+    for key, fa, _ in UI_STRING_KEYS:
+        row.append(InlineKeyboardButton(text=key[:24], callback_data=f"str:k:{key}"))
+        if len(row) == 2:
+            kb.append(row)
+            row = []
+    if row:
+        kb.append(row)
+    kb.append([InlineKeyboardButton(text="♻️ بازگردانی همه", callback_data="str:reset")])
+    kb.append([InlineKeyboardButton(text="⬅️ بازگشت", callback_data="cfg:strings")])
+    return ("\n".join(lines)[:3900], InlineKeyboardMarkup(inline_keyboard=kb))
+
+@router.callback_query(F.data == "str:list")
+async def cb_str_list(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    text, kb = str_list_view()
+    await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    await cb.answer()
+
+@router.callback_query(F.data.startswith("str:k:"))
+async def cb_str_key(cb: CallbackQuery, state: FSMContext):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    key = cb.data.split(":", 2)[2]
+    meta = next((m for m in UI_STRING_KEYS if m[0] == key), None)
+    if not meta: return await cb.answer("کلید ناشناخته", show_alert=True)
+    await state.set_state(StrEdit.value)
+    await state.update_data(str_key=key)
+    cur = get_ui_strings().get(key)
+    await cb.message.edit_text(
+        f"✍️ <b>{key}</b> — {meta[1]}\n🏷 {meta[2]}\n\nمقدار فعلی: <code>{cur or '(پیش‌فرض اپ)'}</code>\n\n"
+        "متن جدید را بفرستید ('-' = حذف و بازگشت به پیش‌فرض):",
+        reply_markup=back_menu("str:list"), parse_mode="HTML")
+    await cb.answer()
+
+@router.message(StrEdit.value)
+async def str_value(msg: Message, state: FSMContext):
+    if not admin_only(msg.from_user.id): return
+    key = (await state.get_data() or {}).get("str_key")
+    await state.clear()
+    if key not in [k for k, _, _ in UI_STRING_KEYS]:
+        return await msg.answer("کلید نامعتبر بود؛ چیزی ذخیره نشد.")
+    raw = (msg.text or "").strip()
+    if raw == "-":
+        delete_ui_string(key)
+        return await msg.answer(f"♻️ «{key}» به پیش‌فرض اپ برگشت.", reply_markup=settings_menu("strings"))
+    if len(raw) > 300:
+        return await msg.answer("حداکثر ۳۰۰ کاراکتر؛ دوباره بفرستید.")
+    set_ui_string(key, raw)
+    return await msg.answer(f"✅ ذخیره شد: {key} = {raw}", reply_markup=settings_menu("strings"))
+
+@router.callback_query(F.data == "str:reset")
+async def cb_str_reset(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⚠️ بله، همه متن‌ها پاک شود", callback_data="str:reset:yes")],
+        [InlineKeyboardButton(text="انصراف", callback_data="str:list")],
+    ])
+    await cb.message.edit_text(f"♻️ {len(get_ui_strings())} متن دست‌نویس پاک شود و اپ به پیش‌فرض‌های خودش برگردد؟",
+                               reply_markup=kb)
+    await cb.answer()
+
+@router.callback_query(F.data == "str:reset:yes")
+async def cb_str_reset_yes(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    clear_ui_strings()
+    text, kb = str_list_view()
+    await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    await cb.answer("Cleared")
+
+# --- Stickers / custom emoji -> Lottie ---
+@router.callback_query(F.data.startswith("stk:"))
+async def cb_stk(cb: CallbackQuery, state: FSMContext):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    raw = cb.data.split(":", 1)[1]
+    if raw == "clearall":
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⚠️ بله، همه حذف شوند", callback_data="stk:clearall:yes")],
+            [InlineKeyboardButton(text="انصراف", callback_data="cfg:stickers")],
+        ])
+        await cb.message.edit_text(f"🧹 هر {len(STICKER_SLOTS)} استیکر دست‌نویس اپ پاک شود؟", reply_markup=kb)
+        return await cb.answer()
+    if raw == "clearall:yes":
+        for slot in STICKER_SLOTS:
+            delete_ui_sticker(slot)
+        kb, text = category_menu("stickers")
+        await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        return await cb.answer("Cleared")
+    if raw.startswith("del:"):
+        slot = raw[4:]
+        if slot in STICKER_SLOTS:
+            delete_ui_sticker(slot)
+        kb, text = category_menu("stickers")
+        await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        return await cb.answer("Deleted")
+    if raw in STICKER_SLOTS:
+        await state.set_state(StickerWait.slot)
+        await state.update_data(slot=raw)
+        await cb.message.edit_text(
+            f"😊 خانه «{raw}» انتخاب شد.\n"
+            "حالا یک <b>استیکر متحرک تلگرام (TGS)</b> یا <b>ایموجی پرمیوم</b> بفرستید؛ "
+            "ربات آن را به Lottie JSON تبدیل و در اپ جایگزین می‌کند.\n"
+            "برای انصراف هر متنی بفرستید.", reply_markup=back_menu("cfg:stickers"), parse_mode="HTML")
+        return await cb.answer()
+    await cb.answer("نامعلوم")
+
+@router.message(StickerWait.slot, F.sticker)
+async def stk_sticker(msg: Message, state: FSMContext, bot: Bot):
+    if not admin_only(msg.from_user.id): return
+    data = await state.get_data()
+    slot = data.get("slot") or ""
+    if slot not in STICKER_SLOTS or not SLOT_RE.match(slot):
+        await state.clear()
+        return await msg.answer("❌ خانه نامعتبر؛ از منوی استیکرها دوباره انتخاب کنید.")
+    st = msg.sticker
+    is_custom = getattr(st, "type", "") == "custom_emoji"
+    is_tgs = (not st.is_video) and (st.file_name or "").lower().endswith(".tgs")
+    if st.is_video or not (is_custom or is_tgs or st.is_animated):
+        return await msg.answer("❌ فقط استیکر انیمیشنی TGS یا ایموجی پرمیوم قابل تبدیل به Lottie است.\n"
+                                "استیکر ویدیویی/ Foto نه. دوباره بفرستید یا متنی بفرستید تا انصراف دهم.")
+    tgs_path = os.path.join(sticker_dir(), slot + ".tgs")
+    try:
+        await bot.download(st.file_id, destination=tgs_path)
+    except Exception as e:
+        return await msg.answer(f"⛔️ دانلود از تلگرام ناموفق: {str(e)[:140]}")
+    try:
+        with zipfile.ZipFile(tgs_path) as zf:
+            names = [n for n in zf.namelist() if n.lower().endswith(".json")]
+            if not names:
+                raise ValueError("no json inside")
+            lottie = json.loads(zf.read(names[0]).decode("utf-8", "replace"))
+            if not isinstance(lottie, dict):
+                raise ValueError("not a lottie object")
+    except Exception:
+        return await msg.answer("⛔️ این فایل ZIP/JSON (Lottie) نبود؛ چیزی ذخیره نشد.\n"
+                                "یک استیکر TGS یا ایموجی پرمیوم واقعی بفرستید.")
+    blob = json.dumps(lottie, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    try:
+        with open(os.path.join(sticker_dir(), slot + ".json"), "wb") as f:
+            f.write(blob)
+    except OSError as e:
+        return await msg.answer(f"⛔️ ذخیره فایل ناموفق: {e}")
+    upsert_ui_sticker(slot, (st.emoji or slot)[:32], st.file_id, f"stickers/{slot}.json")
+    await state.clear()
+    await msg.answer(f"✅ استیکر «{slot}» تبدیل شد — {len(blob)} بایت Lottie.\n"
+                     "اپ با همگام‌سازی بعدی آن را زنده جایگزین می‌کند.",
+                     reply_markup=settings_menu("stickers"))
+
+@router.message(StickerWait.slot, F.text)
+async def stk_cancel(msg: Message, state: FSMContext):
+    if not admin_only(msg.from_user.id): return
+    await state.clear()
+    kb, text = category_menu("stickers")
+    await msg.answer("🧹 انصراف گرفتم.", reply_markup=kb)
+
 # --- Main ---
+
 async def on_startup(bot: Bot):
     # set webhook-less polling; start API
     set_bot(bot)

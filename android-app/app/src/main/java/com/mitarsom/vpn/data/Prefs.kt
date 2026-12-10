@@ -145,4 +145,40 @@ object Prefs {
     var seenAdNotifId: Int
         get() = sp.getInt("ad_notif_id", 0)
         set(v) = sp.edit().putInt("ad_notif_id", v).apply()
+
+    /** Second identity sent with register so a reinstall cannot farm the free allowance. */
+    var fingerprint: String
+        get() = sp.getString("fp", "") ?: ""
+        set(v) = sp.edit().putString("fp", v).apply()
+
+    /** What the bot answered to the first-run grant, kept so the greeting is shown exactly once. */
+    var claimReason: String
+        get() = sp.getString("claim_reason", "") ?: ""
+        set(v) = sp.edit().putString("claim_reason", v).apply()
+
+    var claimGb: Double
+        get() = sp.getFloat("claim_gb", 0f).toDouble()
+        set(v) = sp.edit().putFloat("claim_gb", v.toFloat()).apply()
+
+    /** The device's own panel inbound. Empty means this user is still on the shared list. */
+    var privateLink: String
+        get() = sp.getString("private_link", "") ?: ""
+        set(v) = sp.edit().putString("private_link", v).apply()
+
+    var privateLabel: String
+        get() = sp.getString("private_label", "") ?: ""
+        set(v) = sp.edit().putString("private_label", v).apply()
+
+    var privateSource: String
+        get() = sp.getString("private_source", "") ?: ""
+        set(v) = sp.edit().putString("private_source", v).apply()
+
+    /** yyyy-mm-dd of the last granted ad reward plus how many were paid that day. */
+    var adRewardDay: String
+        get() = sp.getString("ad_reward_day", "") ?: ""
+        set(v) = sp.edit().putString("ad_reward_day", v).apply()
+
+    var adRewardCount: Int
+        get() = sp.getInt("ad_reward_count", 0)
+        set(v) = sp.edit().putInt("ad_reward_count", v).apply()
 }

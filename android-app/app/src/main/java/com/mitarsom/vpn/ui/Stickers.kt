@@ -19,15 +19,20 @@ object Stickers {
     private var files: Set<String>? = null
 
     fun file(name: String?): String {
-        val trimmed = (name ?: "").trim().trimStart('/').substringAfterLast('/')
+        val trimmed = (name ?: "").trim()
         if (trimmed.isEmpty()) return FALLBACK
-        return if (trimmed.endsWith(".json")) trimmed else "$trimmed.json"
+        // UiText hands out an absolute cache path for a sticker the admin uploaded; only bare asset
+        // names may be normalised, a path is already the thing Lottie should open.
+        if (trimmed.startsWith("/")) return if (java.io.File(trimmed).isFile) trimmed else FALLBACK
+        val leaf = trimmed.trimStart('/').substringAfterLast('/')
+        if (leaf.isEmpty()) return FALLBACK
+        return if (leaf.endsWith(".json")) leaf else "$leaf.json"
     }
 
     fun set(view: LottieAnimationView, name: String?) {
         val ctx = view.context
         var target = file(name)
-        if (!available(ctx).contains(target)) target = FALLBACK
+        if (!target.startsWith("/") && !available(ctx).contains(target)) target = FALLBACK
         view.setFailureListener { CrashReporter.note(ctx, "sticker $target", it) }
         runCatching { view.setAnimation(target) }
             .onFailure { CrashReporter.note(ctx, "sticker $target set failed", it) }

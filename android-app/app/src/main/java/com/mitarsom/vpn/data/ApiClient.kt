@@ -57,19 +57,29 @@ object ApiClient {
 
     fun register(ctx: android.content.Context): Result<Map<String, Any>> = runCatching {
         val info = runCatching { DeviceInfo.collect(ctx) }.getOrDefault(emptyMap())
+        val fp = Prefs.fingerprint.ifBlank {
+            runCatching { DeviceInfo.fingerprint(ctx) }.getOrDefault("").also { Prefs.fingerprint = it }
+        }
         val (ok, body) = post(
             "/api/v1/register",
             mapOf(
                 "device_id" to Prefs.deviceId,
                 "legacy_device_id" to Prefs.legacyDeviceId,
                 "lang" to Prefs.lang,
+                "fp" to fp,
                 "device" to info
             )
         )
         if (!ok) throw RuntimeException("register failed: $body")
         val type = object : TypeToken<Map<String, Any>>() {}.type
         val root: Map<String, Any> = gson.fromJson(body, type)
-        val settings = (root["data"] as? Map<*, *>)?.get("settings") as? Map<*, *>
+        val data = (root["data"] as? Map<*, *>)
+        val settings = data?.get("settings") as? Map<*, *>
+        // The install bonus is decided by the server, from the fingerprint; the app only reports it.
+        (data?.get("claim") as? Map<*, *>)?.let { c ->
+            Prefs.claimReason = c["reason"]?.toString() ?: ""
+            Prefs.claimGb = (c["gb"] as? Number)?.toDouble() ?: 0.0
+        }
         // The bot stores "@channel" or a full link; t.me/@name is not a route and lands on a dead page.
         when (val raw = settings?.get("force_join_channel")?.toString()?.trim()) {
             null, "", "-" -> Unit
@@ -235,6 +245,60 @@ object ApiClient {
         runCatching {
             post("/api/v1/ad/seen", mapOf("ad_id" to adId, "placement" to placement, "device_id" to Prefs.deviceId))
         }
+    }
+
+    /**
+     * The device's private inbound, if a wheel prize or an ad reward bought one. The panel keeps the
+     * credentials, so this is the only place a config ever leaves the server, and it carries the link
+     * the tunnel needs and nothing the user could forward to a friend.
+     */
+    fun fetchEndpoint(): Result<Endpoint?> = runCatching {
+        val (ok, body) = get("/api/v1/endpoint")
+        if (!ok) return@runCatching null
+        val root = gson.fromJson(body, Map::class.java)
+        val d = root["data"] as? Map<*, *> ?: return@runCatching null
+        if (d["has"] != true) {
+            Prefs.privateLink = ""
+            Prefs.privateLabel = ""
+            Prefs.privateSource = ""
+            return@runCatching null
+        }
+        val link = d["link"]?.toString().orEmpty()
+        if (link.isBlank()) return@runCatching null
+        val ep = Endpoint(
+            link = link,
+            label = d["label"]?.toString() ?: "",
+            protocol = d["protocol"]?.toString() ?: "",
+            source = d["source"]?.toString() ?: "",
+            remainingBytes = (d["remaining_bytes"] as? Number)?.toLong() ?: 0L,
+            expiresAt = d["expires_at"]?.toString()
+        )
+        // Stored, never displayed: this is the only copy the app keeps and the tunnel is its sole reader.
+        Prefs.privateLink = ep.link
+        Prefs.privateLabel = ep.label
+        Prefs.privateSource = ep.source
+        ep
+    }
+
+    /** Claims the volume for a full-screen ad the user watched to the end. The server decides. */
+    fun claimAdReward(adId: Int, placement: String, watchedMs: Long): Result<AdReward> = runCatching {
+        val (ok, body) = post(
+            "/api/v1/ad/reward",
+            mapOf("ad_id" to adId, "placement" to placement, "watched_ms" to watchedMs, "device_id" to Prefs.deviceId)
+        )
+        val root = gson.fromJson(body, Map::class.java)
+        val d = (root["data"] as? Map<*, *>) ?: emptyMap<Any, Any>()
+        val error = (root["error"] ?: d["error"])?.toString() ?: ""
+        if (!ok || (root["ok"] != true && error.isNotEmpty())) {
+            return@runCatching AdReward(0.0, 0L, 0L, "", error)
+        }
+        AdReward(
+            grantedGb = (d["granted_gb"] as? Number)?.toDouble() ?: 0.0,
+            quotaAfter = (d["quota_after"] as? Number)?.toLong() ?: 0L,
+            remainingBytes = (d["remaining_bytes"] as? Number)?.toLong() ?: 0L,
+            endpoint = d["endpoint"]?.toString() ?: "",
+            error = error
+        )
     }
 }
 

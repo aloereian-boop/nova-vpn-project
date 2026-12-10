@@ -47,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private var lastDownTotalAtTick = 0L
     private var lastUpTotalAtTick = 0L
     private var tickRunning = false
+    private var pinging = false
 
     private var dashRotation: ObjectAnimator? = null
     private var appliedSticker = ""
@@ -96,19 +97,20 @@ class MainActivity : AppCompatActivity() {
 
         Theming.paintBars(this)
         renderState()
+        applyCopy()
         b.btnConnect.setOnClickListener { onConnectTapped() }
         b.cardServer.setOnClickListener { serverPicker.launch(Intent(this, ServersActivity::class.java)) }
         // The header emoji is the menu: the app has never had a hamburger button.
         b.stickerHeader.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-            AppMenu.show(this, AppMenu.Actions(
-                servers = { serverPicker.launch(Intent(this, ServersActivity::class.java)) },
-                themes = { ThemePicker.show(this) },
-                usage = { showUsage() },
-                channel = { openTelegramUrl(Prefs.channelUrl) },
-                about = { showAbout() }
-            ))
+            openMenu()
         }
+        // Ping only means something while the tunnel is up; a tap re-measures it.
+        b.tvPing.setOnClickListener { if (connected) pingSelectedServer() }
+        b.barTest.setOnClickListener { SpeedTestSheet.show(this) }
+        b.barVolume.setOnClickListener { spinWheel() }
+        b.barChannel.setOnClickListener { openTelegramUrl(Prefs.channelUrl) }
+        b.barAd.setOnClickListener { watchAd() }
 
         registerReceiverSafely()
         noticeUrlFromIntent()
@@ -118,6 +120,9 @@ class MainActivity : AppCompatActivity() {
             runCatching {
                 withContext(Dispatchers.IO) {
                     ApiClient.register(this@MainActivity)
+                    // The private inbound the bot may have created for this device, then the copy and
+                    // the emoji the admin owns. Both are cache-first, so a dead API changes nothing.
+                    ApiClient.fetchEndpoint()
                     // Anything the last run left on disk goes to the bot now that there is a network.
                     com.mitarsom.vpn.data.CrashReporter.flush(applicationContext)
                 }
@@ -126,14 +131,99 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread { recreate() }
                 return@launch
             }
+            UiText.refresh(applicationContext) { runOnUiThread { applyCopy() } }
             runOnUiThread {
                 refreshServerLabel()
+                applyCopy()
                 loadAd()
                 checkNotice()
                 checkAdNotice()
                 askNotificationPermission()
+                welcomeGift()
             }
         }
+    }
+
+    /** The install bonus is decided by the bot from the fingerprint, so it is announced only once. */
+    private fun welcomeGift() {
+        // "ok" is what the bot answers the one and only time this fingerprint is granted volume.
+        if (Prefs.claimReason != "ok" || Prefs.claimGb <= 0.0) return
+        Prefs.claimReason = "shown"
+        Toast.makeText(this, getString(R.string.welcome_gift, Prefs.claimGb.toString()), Toast.LENGTH_LONG).show()
+    }
+
+    private fun openMenu() {
+        AppMenu.show(this, AppMenu.Actions(
+            servers = { serverPicker.launch(Intent(this, ServersActivity::class.java)) },
+            themes = { ThemePicker.show(this) },
+            usage = { showUsage() },
+            channel = { openTelegramUrl(Prefs.channelUrl) },
+            about = { showAbout() },
+            wheel = { spinWheel() },
+            test = { SpeedTestSheet.show(this) },
+            exit = { finish() }
+        ))
+    }
+
+    private fun spinWheel() {
+        WheelSheet.show(this) { prize ->
+            if (prize != null) {
+                refreshEndpoint()
+                syncProfile()
+            }
+        }
+    }
+
+    /** Full-screen ad from the bottom bar: it pays volume, and the bot decides how much. */
+    private fun watchAd() {
+        b.barAd.isEnabled = false
+        AdWall.watch(this) { reason, reward ->
+            b.barAd.isEnabled = true
+            if (reason == 0 && reward != null) {
+                Toast.makeText(this, getString(R.string.reward_granted, "%.2f GB".format(reward.grantedGb)),
+                    Toast.LENGTH_LONG).show()
+                refreshEndpoint()
+                syncProfile()
+                if (reward.endpoint.isNotBlank()) Toast.makeText(this, R.string.endpoint_ready, Toast.LENGTH_SHORT).show()
+            } else {
+                toast(reason)
+            }
+        }
+    }
+
+    /** Pulls the device's own inbound; an empty answer means the user is still on the shared list. */
+    private fun refreshEndpoint() {
+        lifecycleScope.launch {
+            runCatching { withContext(Dispatchers.IO) { ApiClient.fetchEndpoint() } }
+                .onSuccess { if (it.isSuccess) runOnUiThread { refreshServerLabel() } }
+        }
+    }
+
+    /**
+     * Every fixed piece of chrome in one place, because the admin can rename any of it (and hand it
+     * a different emoji) from the bot without a new APK.
+     */
+    private fun applyCopy() {
+        b.tvAppName.text = UiText.strRes("app_name", this, R.string.app_name)
+        b.tvTagline.text = UiText.strRes("tagline", this, R.string.tagline)
+        b.tvQuotaTitle.text = UiText.strRes("quota_title", this, R.string.your_traffic)
+        b.barTestLabel.text = UiText.strRes("bar_test", this, R.string.bar_test)
+        b.barVolumeLabel.text = UiText.strRes("bar_volume", this, R.string.bar_volume)
+        b.barChannelLabel.text = UiText.strRes("bar_channel", this, R.string.bar_channel)
+        b.barAdLabel.text = UiText.strRes("bar_ad", this, R.string.bar_ad)
+        barIcon(b.barTestIcon, "test", "emoji_shield.json")
+        barIcon(b.barVolumeIcon, "volume", "emoji_wheel.json")
+        barIcon(b.barChannelIcon, "channel", "emoji_club.json")
+        barIcon(b.barAdIcon, "ad", "emoji_coin.json")
+        Stickers.set(b.stickerHeader, UiText.lottieAsset(this, "header", Theming.headerSticker(Prefs.theme)))
+        b.stickerHeader.loop(true)
+        b.stickerHeader.playAnimation()
+    }
+
+    private fun barIcon(view: com.airbnb.lottie.LottieAnimationView, slot: String, fallback: String) {
+        Stickers.set(view, UiText.lottieAsset(this, slot, fallback))
+        view.loop(true)
+        view.playAnimation()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -153,9 +243,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        UiText.refresh(applicationContext) { runOnUiThread { applyCopy() } }
+        applyCopy()
         refreshServerLabel()
         loadAd()
         syncProfile()
+        refreshEndpoint()
         checkNotice()
         checkAdNotice()
     }
@@ -343,7 +436,7 @@ class MainActivity : AppCompatActivity() {
         if (connected) {
             disconnect()
         } else {
-            val link = Prefs.selectedServerConfig
+            val link = currentConfig()
             if (link.isBlank()) {
                 Toast.makeText(this, R.string.no_server, Toast.LENGTH_SHORT).show()
                 serverPicker.launch(Intent(this, ServersActivity::class.java))
@@ -368,17 +461,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startVpn() {
-        val link = Prefs.selectedServerConfig
+        val link = currentConfig()
         if (link.isBlank()) {
             Toast.makeText(this, R.string.no_server, Toast.LENGTH_SHORT).show()
             return
         }
-        setStatusText(R.string.connecting, R.string.tap_to_connect)
+        b.tvStatus.setText(R.string.connecting)
+        b.tvStatusHint.setText(R.string.tap_to_connect)
         startService(Intent(this, NovaVpnService::class.java).apply {
             action = NovaVpnService.ACTION_CONNECT
             putExtra(NovaVpnService.EXTRA_CONFIG, link)
         })
     }
+
+    /**
+     * The device's own inbound from the panel wins over the shared list: one user, one client, and no
+     * neighbour watching the same tunnel. Empty means the account has no private inbound yet.
+     */
+    private fun currentConfig(): String = Prefs.privateLink.ifBlank { Prefs.selectedServerConfig }
 
     private fun disconnect() {
         startService(Intent(this, NovaVpnService::class.java).apply { action = NovaVpnService.ACTION_DISCONNECT })
@@ -404,14 +504,27 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetTextI18n")
     private fun renderState() {
-        b.tvStatus.text = getString(if (connected) R.string.connected else R.string.disconnected)
-        b.tvStatus.setTextColor(Theming.attr(this, if (connected) R.attr.appSuccess else R.attr.appText, Color.WHITE))
-        b.tvStatusHint.text = getString(if (connected) R.string.status_secure else R.string.status_not_secure)
-        b.tvConnectLabel.text = getString(if (connected) R.string.disconnect else R.string.connect)
+        b.tvStatus.text = if (connected) UiText.strRes("status_on", this, R.string.connected)
+        else UiText.strRes("status_off", this, R.string.disconnected)
+        val tint = Theming.attr(this, if (connected) R.attr.appSuccess else R.attr.appTextMuted, Color.WHITE)
+        b.tvStatus.setTextColor(tint)
+        // The dot is the state at a glance; the caption under the orb that only repeated the button
+        // ("disconnect") is gone, so the status line is the single place this is written.
+        runCatching { b.statusDot.background?.mutate()?.setTint(tint) }
+        b.statusDot.alpha = if (connected) 1f else 0.5f
+        b.tvStatusHint.text = if (connected) UiText.strRes("status_hint_on", this, R.string.status_secure)
+        else UiText.strRes("status_hint_off", this, R.string.status_not_secure)
+        // The orb carries no caption any more, so the admin's connect/disconnect wording lives on the
+        // button itself: it is what an accessibility service and a long-press tooltip read out.
+        b.btnConnect.contentDescription = if (connected) UiText.strRes("btn_disconnect", this, R.string.disconnect)
+        else UiText.strRes("btn_connect", this, R.string.connect)
         b.btnConnect.setBackgroundResource(if (connected) R.drawable.bg_connect_on else R.drawable.bg_connect_off)
         b.ringDash.alpha = if (connected) 0.95f else 0f
         b.tvSubtitle.text = Theming.label(Prefs.theme)
-        val sticker = if (connected) "vpn_on.json" else "vpn_off.json"
+        val sticker = UiText.lottieAsset(
+            this, if (connected) "power_on" else "power_off",
+            if (connected) "vpn_on.json" else "vpn_off.json"
+        )
         if (sticker != appliedSticker) {
             appliedSticker = sticker
             Stickers.set(b.lottiePower, sticker)
@@ -442,8 +555,7 @@ class MainActivity : AppCompatActivity() {
     private fun playConnectEffect() {
         buzz(longArrayOf(0, 34, 40, 90))
         flash(1f, Theming.attr(this, R.attr.appSuccess, 0xFF4DD6A5.toInt()))
-        shock(b.shockA, 0L)
-        shock(b.shockB, 170L)
+        shockScreen(1f)
         popIn(b.btnConnect, 1.13f)
         popIn(b.ringOuter, 1.18f)
         b.cardConnect.animate().alpha(0.55f).setDuration(90).withEndAction {
@@ -454,8 +566,31 @@ class MainActivity : AppCompatActivity() {
     private fun playDisconnectEffect() {
         buzz(longArrayOf(0, 22, 34, 22))
         flash(0.8f, Theming.attr(this, R.attr.appDanger, 0xFFFF6B7A.toInt()))
-        shock(b.shockA, 0L)
+        shockScreen(0.82f)
         popIn(b.btnConnect, 0.86f)
+    }
+
+    /**
+     * Three rings launched from the centre of the screen and scaled past its diagonal, on the
+     * overlay that sits above every card. Confined to the orb before, which is exactly what made the
+     * effect look cut off.
+     */
+    private fun shockScreen(strength: Float) {
+        val dm = resources.displayMetrics
+        val diagonalPx = Math.hypot(dm.widthPixels.toDouble(), dm.heightPixels.toDouble()).toFloat()
+        val ringPx = 420f * dm.density
+        val reach = (diagonalPx / ringPx).coerceAtLeast(1.2f) * strength
+        b.fxLayer.alpha = 1f
+        b.fxLayer.visibility = View.VISIBLE
+        listOf(b.shockA, b.shockB, b.shockC).forEachIndexed { i, ring ->
+            shock(ring, i * 190L, reach * (1f + i * 0.14f))
+        }
+        // The overlay is clickable=false, but leaving it up would still eat the touch latency budget.
+        b.fxLayer.postDelayed({
+            runCatching {
+                b.fxLayer.visibility = View.GONE
+            }
+        }, 1700L)
     }
 
     /** One-shot scale punch. Deliberately not repeating: the old infinite breathing read as jitter. */
@@ -488,12 +623,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun shock(view: View, delay: Long) {
-        view.alpha = 1f
-        view.scaleX = 0.45f
-        view.scaleY = 0.45f
+    private fun shock(view: View, delay: Long, peak: Float) {
+        view.animate().cancel()
         view.postDelayed({
-            view.animate().scaleX(2.25f).scaleY(2.25f).alpha(0f).setDuration(1150)
+            view.alpha = 0.9f
+            view.scaleX = 0.18f
+            view.scaleY = 0.18f
+            view.animate().scaleX(peak).scaleY(peak).alpha(0f).setDuration(1250)
                 .setInterpolator(AccelerateDecelerateInterpolator()).start()
         }, delay)
     }
@@ -565,8 +701,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshServerLabel() {
-        val name = Prefs.selectedServerName
+        val own = Prefs.privateLink.isNotBlank()
+        val name = if (own) Prefs.privateLabel.ifBlank { getString(R.string.private_server) }
+        else Prefs.selectedServerName
         b.tvSelectedServer.text = if (name.isBlank()) getString(R.string.no_server) else name
+        // The pill says "dedicated" and nothing else: a private inbound is never shown as a link.
+        b.tvServerTag.text = UiText.strRes("server_private", this, R.string.tag_private)
+        b.tvServerTag.visibility = if (own) View.VISIBLE else View.GONE
     }
 
     private fun syncProfile() {
@@ -624,11 +765,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pingSelectedServer() {
-        val cfg = Prefs.selectedServerConfig
+        val cfg = currentConfig()
         if (cfg.isBlank()) return
+        if (!pinging) {
+            // Only a re-measure asked for by the user says so; the automatic one stays silent.
+            b.tvPing.text = getString(R.string.ping_measuring)
+        }
+        pinging = true
         lifecycleScope.launch {
             val ms = withContext(Dispatchers.IO) { com.mitarsom.vpn.data.Ping.measure(cfg) }
-            val label = getString(R.string.ping)
+            pinging = false
+            val label = UiText.strRes("speed_ping", this@MainActivity, R.string.ping)
             b.tvPing.text = if (ms > 0) "$label ${ms}ms" else "$label --"
         }
     }

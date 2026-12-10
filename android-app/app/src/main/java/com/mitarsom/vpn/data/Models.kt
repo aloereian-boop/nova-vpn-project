@@ -57,3 +57,25 @@ data class Notice(
 /** One bot-defined navigation button: label plus a target (telegram handle, url, or app:* action). */
 data class NavItem(val label: String, val target: String)
 
+/**
+ * The device's own inbound, created on the 3x-ui panel by a wheel prize or an ad reward. The app gets
+ * the link and nothing else: no panel address, no credentials, and no way to read the link back out.
+ */
+data class Endpoint(
+    val link: String,
+    val label: String,
+    val protocol: String,
+    val source: String,
+    val remainingBytes: Long,
+    val expiresAt: String?
+)
+
+/** Answer to "I watched the whole full-screen ad", with the volume the bot agreed to pay. */
+data class AdReward(
+    val grantedGb: Double,
+    val quotaAfter: Long,
+    val remainingBytes: Long,
+    val endpoint: String,
+    val error: String
+)
+

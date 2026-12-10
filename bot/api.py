@@ -1,8 +1,14 @@
 import os
 import json
+import time
 import hmac
+import asyncio
 import hashlib
+import random
+from datetime import datetime, timedelta
 from aiohttp import web
+import db as dbm
+import panel
 from db import (
     init_db, get_setting, set_setting, all_settings, is_admin,
     upsert_user, get_user_by_device, list_users, count_users,
@@ -13,6 +19,11 @@ from db import (
     count_online, touch_device, speed_cap_kbps, merge_identity,
     latest_notice, is_notice_seen, mark_notice_seen, notice_delivery, fairness_summary,
     add_crash, list_crashes, crash_stats,
+    UI_STRING_KEYS, SLOT_RE, GiB,
+    try_first_claim, add_quota_gb, extend_expiry_days, remaining_for,
+    wheel_segments, last_spin, record_spin,
+    get_ui_strings, get_ui_stickers,
+    has_ad_impression, ad_reward_today,
 )
 
 API_SECRET = os.environ.get("API_SECRET", "change-me-secret")
@@ -87,7 +98,18 @@ async def register_device(request):
     # Anything that registered under the old random UUID is folded into the stable row first.
     legacy = (body.get("legacy_device_id") or "").strip()
     merged = merge_identity(legacy, device_id)
-    user = upsert_user(device_id, lang=lang, name=name, info=info, ip=client_ip)
+    # Free first-install grant, remembered server-side by fingerprint: reinstall / clear-data /
+    # new device_id all land on the same claim key and get nothing extra.
+    fp = (body.get("fp") or "").strip()
+    claim = try_first_claim(fp, device_id, client_ip)
+    known = get_user_by_device(device_id) is not None or bool(legacy and get_user_by_device(legacy))
+    grant_gb = None
+    if not known:
+        if claim["granted"]:
+            grant_gb = claim["gb"]
+        elif claim["reason"] in ("already", "suspicious"):
+            grant_gb = 0.0  # row is created, quota is not topped up
+    user = upsert_user(device_id, lang=lang, name=name, info=info, ip=client_ip, grant_gb=grant_gb)
     notice = latest_notice() or {"id": 0, "text": "", "url": ""}
     settings = all_settings()
     public_settings = {
@@ -113,7 +135,13 @@ async def register_device(request):
         "broadcast_text": notice["text"],
         "broadcast_url": notice["url"],
     }
-    return ok({"user": user, "settings": public_settings, "identity_merged": merged})
+    if grant_gb and get_setting("panel_auto_assign", "1") == "1":
+        # Volume is only real once it lives on the user's own client; never block /register on it.
+        try:
+            asyncio.create_task(panel.assign(device_id, claim["gb"], source="manual"))
+        except Exception:
+            pass
+    return ok({"user": user, "settings": public_settings, "identity_merged": merged, "claim": claim})
 
 async def get_servers(request):
     device_id = request.headers.get("X-Device-Id", "")
@@ -318,6 +346,221 @@ async def ack_notice(request):
     mark_notice_seen(notice["id"], device_id)
     return ok({"acked": notice["id"]})
 
+
+# --- App texts & stickers (live theming, no APK needed) ---
+async def get_ui(request):
+    """Only rows actually set by the admin; absent keys stay at the APK's built-in default."""
+    strings = get_ui_strings()
+    wanted = {k for k, _, _ in UI_STRING_KEYS}
+    stickers = {}
+    for r in get_ui_stickers():
+        if SLOT_RE.match(r["slot"] or ""):
+            stickers[r["slot"]] = {"name": r["name"] or r["slot"],
+                                   "json_url": f"/files/stickers/{r['slot']}.json",
+                                   "updated_at": r["updated_at"] or ""}
+    return ok({"strings": {k: v for k, v in strings.items() if k in wanted},
+               "stickers": stickers, "ts": int(time.time())})
+
+
+async def sticker_file(request):
+    """Serves an admin-converted Lottie JSON. Slot is whitelist-validated, so no path traversal."""
+    name = request.match_info.get("name", "")
+    if not name.endswith(".json"):
+        return err("not found", 404)
+    slot = name[:-5]
+    if not SLOT_RE.match(slot):
+        return err("bad slot", 400)
+    path = os.path.realpath(os.path.join(dbm.sticker_dir(), slot + ".json"))
+    if not os.path.isfile(path):
+        return err("not found", 404)
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return err("not found", 404)
+    return web.Response(body=data, content_type="application/json",
+                        headers={"Cache-Control": "public, max-age=3600"})
+
+
+# --- Prize wheel ---
+def _wheel_state(device_id):
+    enabled = get_setting("wheel_enabled", "1") == "1"
+    cooldown_h = max(1, dbm._int_setting("wheel_cooldown_h", 48))
+    last = last_spin(device_id)
+    next_in = 0
+    if last and last.get("created_at"):
+        try:
+            stamp = datetime.fromisoformat(last["created_at"].rstrip("Z"))
+            left = (stamp + timedelta(hours=cooldown_h) - datetime.utcnow()).total_seconds()
+            next_in = max(0, int(left))
+        except ValueError:
+            pass
+    return enabled, cooldown_h, last, next_in
+
+
+async def get_wheel(request):
+    device_id = request.headers.get("X-Device-Id", "")
+    if not device_id:
+        return err("X-Device-Id required", 401)
+    enabled, cooldown_h, last, next_in = _wheel_state(device_id)
+    segments = wheel_segments()
+    last_out = None
+    if last:
+        last_out = {"slot": last["slot"], "label": last["label"] or "", "at": last["created_at"] or ""}
+    return ok({"enabled": enabled, "available": enabled and next_in == 0, "next_in_s": next_in,
+               "cooldown_h": cooldown_h, "segments": segments, "last": last_out})
+
+
+async def wheel_spin(request):
+    """The RNG runs here, never on the phone; the cooldown is per device, server-side."""
+    device_id = request.headers.get("X-Device-Id", "")
+    if not device_id:
+        return err("X-Device-Id required", 401)
+    enabled, cooldown_h, last, next_in = _wheel_state(device_id)
+    if not enabled:
+        return web.json_response({"ok": False, "error": "off"}, status=400)
+    if next_in > 0:
+        return web.json_response({"ok": False, "error": "cooldown", "next_in_s": next_in}, status=429)
+    user = get_user_by_device(device_id)
+    if not user:
+        return err("unknown device", 404)
+    segments = [s for s in wheel_segments() if float(s.get("weight") or 0) > 0] or wheel_segments()
+    weights = [max(0, float(s.get("weight") or 0)) for s in segments]
+    seg = random.choices(segments, weights=weights, k=1)[0]
+    kind = seg.get("kind") or "none"
+    amount = float(seg.get("amount") or 0)
+    ep = "none"
+    panel_error = ""
+    try:
+        if kind == "gb" and amount > 0:
+            user = add_quota_gb(device_id, amount) or user
+            record_spin(device_id, seg)
+            if get_setting("panel_auto_assign", "1") == "1":
+                r = await panel.assign(device_id, max(0, int(user.get("quota_bytes") or 0)) / GiB, source="wheel")
+                ep, panel_error = r["endpoint"], r["panel_error"]
+            else:
+                ep = "none"
+        elif kind == "days" and amount > 0:
+            extend_expiry_days(device_id, amount)
+            record_spin(device_id, seg)
+            user = get_user_by_device(device_id) or user
+        elif kind == "endpoint":
+            record_spin(device_id, seg)
+            r = await panel.assign(device_id, max(0, int(user.get("quota_bytes") or 0)) / GiB, source="wheel")
+            ep, panel_error = r["endpoint"], r["panel_error"]
+        else:
+            record_spin(device_id, seg)
+    except Exception as e:
+        # A prize is already rolled and recorded; an unreachable panel must not 500 the app.
+        panel_error = panel_error or str(e)[:160]
+        ep = ep if ep in ("created", "exists") else "failed"
+    quota_after = int(user.get("quota_bytes") or 0)
+    return ok({"slot": int(seg["i"]), "label": seg.get("label") or "", "emoji": seg.get("emoji") or "",
+               "kind": kind, "amount": amount, "quota_after": quota_after, "endpoint": ep,
+               "panel_error": panel_error, "remaining_bytes": remaining_for(user)})
+
+
+# --- Full-screen ad reward ---
+FULL_SCREEN_PLACEMENTS = ("connect_full", "disconnect_full")
+
+
+async def ad_reward(request):
+    """Watching a full-screen ad pays volume; every rule below is checked server-side."""
+    device_id = request.headers.get("X-Device-Id", "")
+    if not device_id:
+        return err("X-Device-Id required", 401)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if get_setting("ad_enabled", "1") == "0" or get_setting("connect_ad_enabled", "1") == "0":
+        return web.json_response({"ok": False, "error": "off"}, status=400)
+    placement = (body.get("placement") or "").strip()
+    if placement not in FULL_SCREEN_PLACEMENTS:
+        # Only full-screen placements pay; a banner view cannot farm volume.
+        return web.json_response({"ok": False, "error": "no_ad"}, status=400)
+    try:
+        ad_id = int(body.get("ad_id") or 0)
+        watched = int(body.get("watched_ms") or 0)
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "no_ad"}, status=400)
+    min_ms = max(1000, dbm._int_setting("ad_reward_min_ms", 12000))
+    if watched < min_ms:
+        return web.json_response({"ok": False, "error": "too_short"}, status=400)
+    cap = dbm._int_setting("ad_reward_daily_cap", 3)
+    if cap > 0 and ad_reward_today(device_id) >= cap:
+        return web.json_response({"ok": False, "error": "cap"}, status=429)
+    if not ad_id or not has_ad_impression(ad_id, device_id):
+        # No logged impression for THIS ad and device => it was never actually served here.
+        return web.json_response({"ok": False, "error": "no_ad"}, status=400)
+    user = get_user_by_device(device_id)
+    if not user:
+        return err("unknown device", 404)
+    gb = float(get_setting("ad_reward_gb", "1") or 1)
+    user = add_quota_gb(device_id, gb) or user
+    record_ad_event(ad_id, placement, "reward", device_id)
+    r = {"endpoint": "none", "panel_error": ""}
+    if get_setting("panel_auto_assign", "1") == "1":
+        r = await panel.assign(device_id, max(0, int(user.get("quota_bytes") or 0)) / GiB, source="ad")
+    return ok({"granted_gb": gb, "quota_after": int(user.get("quota_bytes") or 0),
+               "remaining_bytes": remaining_for(user), "endpoint": r["endpoint"]})
+
+
+# --- The device's own private client (link only, never panel credentials) ---
+async def get_endpoint(request):
+    device_id = request.headers.get("X-Device-Id", "")
+    if not device_id:
+        return err("X-Device-Id required", 401)
+    ep = dbm.get_endpoint(device_id)
+    if not ep or not ep.get("link"):
+        return ok({"has": False})
+    user = get_user_by_device(device_id)
+    proto = ep["link"].split("://", 1)[0] if "://" in (ep["link"] or "") else "vless"
+    return ok({"has": True, "link": ep["link"], "label": "اختصاصی",
+               "protocol": proto,
+               "source": ep.get("source") or "wheel",
+               "remaining_bytes": remaining_for(user),
+               "expires_at": ep.get("expires_at") or (user or {}).get("expires_at") or None})
+
+
+# --- Speed test pipes for the app's "تست" tab ---
+async def speedtest_download(request):
+    try:
+        size = int(request.query.get("size", "1048576"))
+    except (TypeError, ValueError):
+        size = 1048576
+    size = max(1024, min(size, 16 * 1024 * 1024))
+    resp = web.StreamResponse(status=200, headers={
+        "Content-Type": "application/octet-stream",
+        "Content-Length": str(size),
+        "Cache-Control": "no-store",
+    })
+    await resp.prepare(request)
+    sent = 0
+    try:
+        while sent < size:
+            chunk = os.urandom(min(65536, size - sent))
+            await resp.write(chunk)
+            sent += len(chunk)
+    except Exception:
+        return resp
+    await resp.write_eof()
+    return resp
+
+
+async def speedtest_upload(request):
+    try:
+        size = int(request.query.get("size", "0"))
+    except (TypeError, ValueError):
+        size = 0
+    received = 0
+    async for chunk in request.content.iter_chunked(65536):
+        received += len(chunk)
+        if size and received >= size:
+            break
+    return ok({"received": received})
+
+
 # Admin-only (protected by secret) - used by bot or external tools
 async def admin_stats(request):
     if not check_secret(request):
@@ -355,6 +598,14 @@ def create_api_app():
     app.router.add_get("/api/v1/channel/status", channel_status)
     app.router.add_get("/api/v1/notice", get_notice)
     app.router.add_post("/api/v1/notice/ack", ack_notice)
+    app.router.add_get("/api/v1/ui", get_ui)
+    app.router.add_get("/files/stickers/{name}", sticker_file)
+    app.router.add_get("/api/v1/wheel", get_wheel)
+    app.router.add_post("/api/v1/wheel/spin", wheel_spin)
+    app.router.add_post("/api/v1/ad/reward", ad_reward)
+    app.router.add_get("/api/v1/endpoint", get_endpoint)
+    app.router.add_get("/api/v1/speedtest", speedtest_download)
+    app.router.add_post("/api/v1/speedtest", speedtest_upload)
     app.router.add_get("/api/v1/admin/stats", admin_stats)
     app.router.add_get("/api/v1/admin/users", admin_list_users)
     app.router.add_get("/api/v1/admin/crashes", admin_crashes)

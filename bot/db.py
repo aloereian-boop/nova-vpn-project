@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import time
 import uuid
@@ -10,6 +11,93 @@ from datetime import datetime, timedelta
 from contextlib import contextmanager
 
 DB_PATH = os.environ.get("DB_PATH", "data/vpn.db")
+
+GiB = 1024 * 1024 * 1024
+
+# The app reads every on-screen string from /api/v1/ui; anything not in ui_strings stays at the
+# APK's built-in default, so this list is the ONLY contract between bot and app text slots.
+# (key, Persian label, admin-facing description)
+UI_STRING_KEYS = [
+    ("app_name", "نام اپ", "همان چیزی که بالای صفحه اصلی نوشته می‌شود."),
+    ("tagline", "شعار زیر نام", "یک خط کوتاه زیر نام برنامه."),
+    ("subtitle", "زیرعنوان", "متن ریزتر زیر شعار."),
+    ("status_off", "وضعیت: قطع", "نوشتهٔ کنار نقطه قرمز وقتی وصل نیستید."),
+    ("status_on", "وضعیت: وصل", "نوشتهٔ کنار نقطه سبز وقتی وصل هستید."),
+    ("status_connecting", "وضعیت: در حال اتصال", "حین برقراری اتصال نمایش داده می‌شود."),
+    ("status_hint_off", "راهنمای حالت قطع", "زیر وضعیت وقتی قطع هستید."),
+    ("status_hint_on", "راهنمای حالت وصل", "زیر وضعیت وقتی وصل هستید."),
+    ("btn_connect", "دکمه اتصال", "متن دکمه بزرگ اتصال."),
+    ("btn_disconnect", "دکمه قطع", "متن دکمه بزرگ قطع."),
+    ("quota_title", "عنوان بخش حجم", "تیتر کارت حجم اینترنت."),
+    ("quota_fair", "سهم منصفانه", "متن کنار سهم عادلانه هر کاربر."),
+    ("server_label", "برچسب سرور", "عنوان انتخابگر سرور."),
+    ("server_private", "سرور اختصاصی", "برچسب سرور اختصاصی پنل 3x-ui."),
+    ("speed_down", "سرعت دانلود", "عنوان عدد دانلود زنده."),
+    ("speed_up", "سرعت آپلود", "عنوان عدد آپلود زنده."),
+    ("speed_ping", "برچسب پینگ سرعت", "عنوان پینگ در کارت سرعت."),
+    ("ping", "پینگ", "واژهٔ پینگ در نوار وضعیت."),
+    ("bar_test", "تب تست", "متن دکمهٔ نوار پایین: تست."),
+    ("bar_volume", "تب حجم", "متن دکمهٔ نوار پایین: حجم."),
+    ("bar_channel", "تب کانال", "متن دکمهٔ نوار پایین: کانال."),
+    ("bar_ad", "تب تبلیغ", "متن دکمهٔ نوار پایین: تبلیغ."),
+    ("ad_button", "دکمه تبلیغ", "متن دکمهٔ تماشای تبلیغ جایزه‌دار."),
+    ("ad_reward_hint", "راهنمای جایزه تبلیغ", "زیر دکمه تبلیغ چه حجمی داده می‌شود."),
+    ("wheel_title", "عنوان گردونه", "تیتر صفحه گردونه شانس."),
+    ("wheel_spin", "دکمه چرخش", "متن دکمهٔ بچرخان."),
+    ("wheel_wait", "پیام انتظار", "وقتی هنوز cooldown تمام نشده."),
+    ("wheel_empty_prize", "جایزه پوچ", "متن خانهٔ برنده‌نشستن."),
+    ("test_title", "عنوان تست سرعت", "تیتر صفحه تست سرعت."),
+    ("test_start", "دکمه شروع تست", "متن دکمهٔ شروع."),
+    ("test_running", "در حال تست", "متن حین اجرای تست."),
+    ("test_down", "تست: دانلود", "عنوان عدد دانلود تست."),
+    ("test_up", "تست: آپلود", "عنوان عدد آپلود تست."),
+    ("test_ping", "تست: پینگ", "عنوان پینگ تست."),
+    ("test_again", "تست دوباره", "متن دکمهٔ تکرار تست."),
+    ("menu_title", "عنوان منو", "تیتر صفحه تنظیمات/منو."),
+    ("menu_settings", "منو: تنظیمات", "آیتم منو."),
+    ("menu_servers", "منو: سرورها", "آیتم منو."),
+    ("menu_themes", "منو: تم‌ها", "آیتم منو."),
+    ("menu_about", "منو: درباره", "آیتم منو."),
+    ("menu_exit", "منو: خروج", "آیتم منو."),
+    ("support_label", "پشتیبانی", "برچسب دکمه پشتیبانی."),
+    ("channel_label", "کانال", "برچسب دکمه کانال."),
+    ("add_volume", "افزودن حجم", "دکمه خرید/دریافت حجم."),
+    ("connect", "اتصال", "واژهٔ کوتاه اتصال."),
+    ("disconnect", "قطع", "واژهٔ کوتاه قطع."),
+    ("connecting", "در حال اتصال", "واژهٔ کوتاه وسط اتصال."),
+    ("connected", "وصل شدی", "پیام موفقیت اتصال."),
+    ("loading", "در حال بارگذاری", "پیام لودینگ عمومی."),
+    ("copy_copied", "کپی شد", "پیام بعد از کپی کردن."),
+]
+
+WHEEL_DEFAULTS = [
+    # (slot, label, emoji, kind, amount, weight) — دو خانه پوچ تا گردونه صادقانه باشد.
+    (0, "۱ گیگابت", "🎁", "gb", 1.0, 18),
+    (1, "۵۰۰ مگابایت", "🧲", "gb", 0.5, 22),
+    (2, "۲ گیگابت", "🎉", "gb", 2.0, 10),
+    (3, "۳ روز بیشتر", "📅", "days", 3.0, 8),
+    (4, "پوچ", "🍂", "none", 0.0, 20),
+    (5, "پوچ", "💨", "none", 0.0, 18),
+    (6, "سرور اختصاصی", "🔗", "endpoint", 1.0, 2),
+    (7, "۳ گیگابت", "🚀", "gb", 3.0, 4),
+]
+
+STICKER_SLOTS = ["header", "power_on", "power_off", "splash", "wheel", "prize",
+                 "test", "volume", "channel", "ad", "servers", "themes", "usage",
+                 "about", "support", "exit"]
+SLOT_RE = re.compile(r"^[a-z0-9_]{1,32}$")
+_FP_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def data_dir():
+    return os.path.dirname(DB_PATH) or "."
+
+
+def sticker_dir():
+    d = os.path.join(data_dir(), "stickers")
+    os.makedirs(d, exist_ok=True)
+    return d
+
 
 def now_iso():
     return datetime.utcnow().isoformat() + "Z"
@@ -126,6 +214,82 @@ def init_db():
             stack TEXT DEFAULT '',
             created_at TEXT
         );
+        -- Anti-abuse memory for the free first-install grant: keyed by the fingerprint the app
+        -- derives from ANDROID_ID + Build + install id, so uninstall/clear-data cannot re-claim.
+        CREATE TABLE IF NOT EXISTS claims (
+            fp TEXT PRIMARY KEY,
+            device_id TEXT,
+            ip TEXT DEFAULT '',
+            gb REAL DEFAULT 0,
+            created_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS claim_ip_daily (
+            ip TEXT NOT NULL,
+            day TEXT NOT NULL,
+            count INTEGER DEFAULT 0,
+            PRIMARY KEY (ip, day)
+        );
+        CREATE TABLE IF NOT EXISTS wheel_prizes (
+            slot INTEGER PRIMARY KEY,
+            label TEXT DEFAULT '',
+            emoji TEXT DEFAULT '🎁',
+            kind TEXT DEFAULT 'gb',      -- gb | days | none | endpoint
+            amount REAL DEFAULT 0,
+            weight INTEGER DEFAULT 10,
+            enabled INTEGER DEFAULT 1
+        );
+        CREATE TABLE IF NOT EXISTS wheel_spins (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            device_id TEXT,
+            slot INTEGER,
+            label TEXT,
+            kind TEXT,
+            amount REAL,
+            created_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS ui_strings (
+            key TEXT PRIMARY KEY,
+            value TEXT,
+            updated_at TEXT
+        );
+        -- slot -> converted Lottie json under <data dir>/stickers/, served by /files/stickers/
+        CREATE TABLE IF NOT EXISTS ui_stickers (
+            slot TEXT PRIMARY KEY,
+            name TEXT DEFAULT '',
+            file_id TEXT DEFAULT '',
+            json_path TEXT DEFAULT '',
+            updated_at TEXT
+        );
+        -- 3x-ui panel credentials: server-side only, never returned to any device endpoint.
+        CREATE TABLE IF NOT EXISTS panels (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT DEFAULT '',
+            base_url TEXT DEFAULT '',
+            username TEXT DEFAULT '',
+            password TEXT DEFAULT '',
+            protocol TEXT DEFAULT 'vless',
+            network TEXT DEFAULT 'tcp',
+            port INTEGER DEFAULT 0,
+            tls TEXT DEFAULT 'none',
+            inbound_id INTEGER DEFAULT 0,
+            enabled INTEGER DEFAULT 1,
+            created_at TEXT
+        );
+        -- The device's OWN client on the panel; the vless/vmess link lives only here and in the app.
+        CREATE TABLE IF NOT EXISTS user_endpoints (
+            device_id TEXT PRIMARY KEY,
+            panel_id INTEGER DEFAULT 0,
+            inbound_id INTEGER DEFAULT 0,
+            client_uuid TEXT DEFAULT '',
+            email TEXT DEFAULT '',
+            link TEXT DEFAULT '',
+            source TEXT DEFAULT 'wheel',  -- wheel | ad | manual
+            granted_bytes INTEGER DEFAULT 0,
+            created_at TEXT,
+            updated_at TEXT,
+            expires_at TEXT,
+            synced INTEGER DEFAULT 0
+        );
         """)
         # defaults
         defaults = {
@@ -154,6 +318,22 @@ def init_db():
             "min_speed_kbps": "96",
             "max_speed_kbps": "1536",
             "online_window_s": "120",
+            # First-install claim guard (server-side memory, survives reinstalls).
+            "first_claim_gb": "1",
+            "claim_guard": "1",
+            "claim_ip_daily_cap": "3",
+            # Prize wheel.
+            "wheel_enabled": "1",
+            "wheel_cooldown_h": "48",
+            # Full-screen ad reward.
+            "ad_reward_gb": "1",
+            "ad_reward_daily_cap": "3",
+            "ad_reward_min_ms": "12000",
+            # 3x-ui private clients.
+            "panel_enabled": "0",
+            "panel_server_host": "",  # the address users connect to; NEVER derived from panel_url
+            "panel_limit_ip": "1",
+            "panel_auto_assign": "1",
         }
         for k,v in defaults.items():
             cur.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k,v))
@@ -167,6 +347,7 @@ def init_db():
             ("network", "TEXT DEFAULT ''"),
             ("battery", "TEXT DEFAULT ''"),
             ("ip", "TEXT DEFAULT ''"),
+            ("expires_at", "TEXT"),  # wheel 'days' prize; NULL = no expiry, old DBs upgrade cleanly
         ):
             try:
                 cur.execute(f"ALTER TABLE users ADD COLUMN {col} {decl}")
@@ -222,7 +403,9 @@ def list_admins():
         return [dict(r) for r in con.execute("SELECT * FROM admins ORDER BY created_at DESC").fetchall()]
 
 # Users
-def upsert_user(device_id: str, lang="fa", name="", info=None, tg_id=None, ip=""):
+def upsert_user(device_id: str, lang="fa", name="", info=None, tg_id=None, ip="", grant_gb=None):
+    """grant_gb: the GB a brand-new row starts with. None keeps the legacy default_quota_gb,
+    0.0 means 'this fingerprint already claimed, do not top up again'."""
     info = info or {}
     cols = {
         "device_info": json.dumps(info, ensure_ascii=False) if info else "",
@@ -249,7 +432,7 @@ def upsert_user(device_id: str, lang="fa", name="", info=None, tg_id=None, ip=""
             con.execute(f"UPDATE users SET {', '.join(sets)} WHERE device_id=?", vals)
             con.commit()
             return dict(con.execute("SELECT * FROM users WHERE device_id=?", (device_id,)).fetchone())
-        quota_gb = float(get_setting("default_quota_gb", "5") or 5)
+        quota_gb = float(get_setting("default_quota_gb", "5") or 5) if grant_gb is None else float(grant_gb)
         quota_bytes = int(quota_gb * 1024 * 1024 * 1024)
         record = {
             "device_id": device_id, "name": name, "lang": lang, "quota_bytes": quota_bytes,
@@ -726,4 +909,298 @@ def crash_stats():
         devices = con.execute("SELECT COUNT(DISTINCT device_id) c FROM crash_logs").fetchone()["c"]
         last = con.execute("SELECT MAX(created_at) t FROM crash_logs").fetchone()["t"]
     return {"total": total, "devices": devices, "last": last or ""}
+
+
+# --- First-install claim guard ---
+def _today():
+    return datetime.utcnow().strftime("%Y-%m-%d")
+
+
+def try_first_claim(fp, device_id, client_ip=""):
+    """Server-side memory of the free grant. fp wins; an empty/invalid fp falls back to device_id.
+    A second claim from the same identity (or from an over-cap IP) never tops up quota again."""
+    fp = (fp or "").strip().lower()
+    if not _FP_RE.match(fp):
+        fp = ""
+    key = fp or (device_id or "").strip()
+    if not key:
+        return {"granted": False, "gb": 0.0, "reason": "off"}
+    if get_setting("claim_guard", "1") != "1":
+        return {"granted": False, "gb": 0.0, "reason": "off"}
+    gb = float(get_setting("first_claim_gb", "1") or 1)
+    with db() as con:
+        if con.execute("SELECT 1 FROM claims WHERE fp=?", (key,)).fetchone():
+            row = con.execute("SELECT gb FROM claims WHERE fp=?", (key,)).fetchone()
+            return {"granted": False, "gb": float(row["gb"] or 0), "reason": "already"}
+        ip = (client_ip or "").strip()
+        cap = _int_setting("claim_ip_daily_cap", 3)
+        if ip and cap > 0:
+            day = _today()
+            row = con.execute("SELECT count c FROM claim_ip_daily WHERE ip=? AND day=?", (ip, day)).fetchone()
+            if row and int(row["c"]) >= cap:
+                # A whole farm of fresh installs behind one Caddy: refuse, do not record the key,
+                # so the real owner can still claim once the admin raises the cap.
+                return {"granted": False, "gb": 0.0, "reason": "suspicious"}
+            con.execute("""INSERT INTO claim_ip_daily(ip,day,count) VALUES(?,?,1)
+                           ON CONFLICT(ip,day) DO UPDATE SET count=count+1""", (ip, day))
+        con.execute("INSERT INTO claims(fp,device_id,ip,gb,created_at) VALUES(?,?,?,?,?)",
+                    (key, device_id or "", ip, gb, now_iso()))
+        con.commit()
+    return {"granted": True, "gb": gb, "reason": "ok"}
+
+
+# --- Quota helpers used by every grant path ---
+def add_quota_gb(device_id, gb):
+    """+gb GB to the user's allowance; returns the fresh row (or None)."""
+    with db() as con:
+        con.execute("UPDATE users SET quota_bytes = quota_bytes + ?, last_seen=? WHERE device_id=?",
+                    (int(float(gb) * GiB), now_iso(), device_id))
+        con.commit()
+    return get_user_by_device(device_id)
+
+
+def extend_expiry_days(device_id, days):
+    """Wheel 'days' prize: from now, or pushed past the current expiry if still in the future."""
+    base = datetime.utcnow()
+    with db() as con:
+        row = con.execute("SELECT expires_at FROM users WHERE device_id=?", (device_id,)).fetchone()
+        if row and row["expires_at"]:
+            try:
+                prev = datetime.fromisoformat(row["expires_at"].rstrip("Z"))
+                if prev > base:
+                    base = prev
+            except ValueError:
+                pass
+        con.execute("UPDATE users SET expires_at=? WHERE device_id=?",
+                    ((base + timedelta(days=float(days))).isoformat() + "Z", device_id))
+        con.commit()
+
+
+def remaining_for(user):
+    if not user:
+        return 0
+    return max(0, int(user.get("quota_bytes") or 0) - int(user.get("used_bytes") or 0))
+
+
+# --- Prize wheel ---
+def wheel_segments():
+    """Enabled segments for the app (and the spin RNG); empty table -> honest Persian defaults."""
+    with db() as con:
+        rows = con.execute("SELECT * FROM wheel_prizes WHERE enabled=1 ORDER BY slot").fetchall()
+    if not rows:
+        return [{"i": s, "label": lb, "emoji": em, "kind": kd, "amount": am, "weight": wt}
+                for s, lb, em, kd, am, wt in WHEEL_DEFAULTS]
+    return [{"i": r["slot"], "label": r["label"], "emoji": r["emoji"], "kind": r["kind"],
+             "amount": r["amount"], "weight": r["weight"]} for r in rows]
+
+
+def wheel_all():
+    with db() as con:
+        return [dict(r) for r in con.execute("SELECT * FROM wheel_prizes ORDER BY slot").fetchall()]
+
+
+def upsert_wheel_prize(slot, label, emoji, kind, amount, weight, enabled=1):
+    slot = max(0, min(7, int(slot)))
+    if kind not in ("gb", "days", "none", "endpoint"):
+        kind = "gb"
+    with db() as con:
+        con.execute("""INSERT INTO wheel_prizes(slot,label,emoji,kind,amount,weight,enabled)
+                       VALUES(?,?,?,?,?,?,?)
+                       ON CONFLICT(slot) DO UPDATE SET label=excluded.label, emoji=excluded.emoji,
+                         kind=excluded.kind, amount=excluded.amount, weight=excluded.weight,
+                         enabled=excluded.enabled""",
+                    (slot, str(label or "")[:40], str(emoji or "")[:8], kind,
+                     float(amount or 0), max(1, int(weight or 1)), 1 if enabled else 0))
+        con.commit()
+
+
+def last_spin(device_id):
+    with db() as con:
+        row = con.execute("SELECT * FROM wheel_spins WHERE device_id=? ORDER BY id DESC LIMIT 1",
+                          (device_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def record_spin(device_id, seg):
+    with db() as con:
+        con.execute("INSERT INTO wheel_spins(device_id,slot,label,kind,amount,created_at) VALUES(?,?,?,?,?,?)",
+                    (device_id, int(seg["i"]), seg["label"], seg["kind"], float(seg["amount"]), now_iso()))
+        con.commit()
+
+
+def list_spins(limit=15):
+    with db() as con:
+        return [dict(r) for r in con.execute(
+            "SELECT * FROM wheel_spins ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()]
+
+
+# --- App texts & stickers ---
+def get_ui_strings():
+    with db() as con:
+        rows = con.execute("SELECT key,value FROM ui_strings").fetchall()
+        return {r["key"]: r["value"] for r in rows}
+
+
+def set_ui_string(key, value):
+    with db() as con:
+        con.execute("""INSERT INTO ui_strings(key,value,updated_at) VALUES(?,?,?)
+                       ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at""",
+                    (key, value, now_iso()))
+        con.commit()
+
+
+def delete_ui_string(key):
+    with db() as con:
+        con.execute("DELETE FROM ui_strings WHERE key=?", (key,))
+        con.commit()
+
+
+def clear_ui_strings():
+    with db() as con:
+        con.execute("DELETE FROM ui_strings")
+        con.commit()
+
+
+def get_ui_stickers():
+    with db() as con:
+        return [dict(r) for r in con.execute("SELECT * FROM ui_stickers").fetchall()]
+
+
+def upsert_ui_sticker(slot, name, file_id, json_path):
+    if not SLOT_RE.match(slot or ""):
+        return False
+    with db() as con:
+        con.execute("""INSERT INTO ui_stickers(slot,name,file_id,json_path,updated_at) VALUES(?,?,?,?,?)
+                       ON CONFLICT(slot) DO UPDATE SET name=excluded.name, file_id=excluded.file_id,
+                         json_path=excluded.json_path, updated_at=excluded.updated_at""",
+                    (slot, name or "", file_id or "", json_path or "", now_iso()))
+        con.commit()
+    return True
+
+
+def delete_ui_sticker(slot):
+    with db() as con:
+        con.execute("DELETE FROM ui_stickers WHERE slot=?", (slot,))
+        con.commit()
+    for ext in (".json", ".tgs"):
+        try:
+            os.remove(os.path.join(sticker_dir(), slot + ext))
+        except OSError:
+            pass
+
+
+# --- 3x-ui panels (credentials stay server-side) ---
+def add_panel(name, base_url, username, password, protocol="vless", network="tcp",
+              port=0, tls="none", inbound_id=0):
+    with db() as con:
+        cur = con.execute("""INSERT INTO panels(name,base_url,username,password,protocol,network,port,tls,inbound_id,enabled,created_at)
+                             VALUES(?,?,?,?,?,?,?,?,?,1,?)""",
+                          (name, base_url, username, password, protocol, network,
+                           int(port or 0), tls, int(inbound_id or 0), now_iso()))
+        con.commit()
+        return cur.lastrowid
+
+
+def list_panels():
+    with db() as con:
+        return [dict(r) for r in con.execute("SELECT * FROM panels ORDER BY id").fetchall()]
+
+
+def get_panel(panel_id=None):
+    """Panel by id, or the enabled one with the lowest id when id is None."""
+    with db() as con:
+        if panel_id:
+            row = con.execute("SELECT * FROM panels WHERE id=?", (int(panel_id),)).fetchone()
+        else:
+            row = con.execute("SELECT * FROM panels WHERE enabled=1 ORDER BY id LIMIT 1").fetchone()
+        return dict(row) if row else None
+
+
+def update_panel(panel_id, **fields):
+    allowed = {"name", "base_url", "username", "password", "protocol", "network",
+               "port", "tls", "inbound_id", "enabled"}
+    sets, vals = [], []
+    for k, v in fields.items():
+        if k in allowed:
+            sets.append(f"{k}=?")
+            vals.append(v)
+    if not sets:
+        return
+    vals.append(int(panel_id))
+    with db() as con:
+        con.execute(f"UPDATE panels SET {', '.join(sets)} WHERE id=?", vals)
+        con.commit()
+
+
+def delete_panel(panel_id):
+    with db() as con:
+        con.execute("DELETE FROM panels WHERE id=?", (int(panel_id),))
+        con.commit()
+
+
+# --- Per-device private endpoints ---
+def get_endpoint(device_id):
+    with db() as con:
+        row = con.execute("SELECT * FROM user_endpoints WHERE device_id=?", (device_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def save_endpoint(device_id, **fields):
+    """Insert-or-update the device's panel client row."""
+    cols = {k: v for k, v in fields.items()
+            if k in ("panel_id", "inbound_id", "client_uuid", "email", "link", "source",
+                     "granted_bytes", "expires_at", "synced")}
+    stamp = now_iso()
+    with db() as con:
+        old = con.execute("SELECT 1 FROM user_endpoints WHERE device_id=?", (device_id,)).fetchone()
+        if old:
+            sets, vals = ["updated_at=?"], [stamp]
+            for k, v in cols.items():
+                sets.append(f"{k}=?")
+                vals.append(v)
+            vals.append(device_id)
+            con.execute(f"UPDATE user_endpoints SET {', '.join(sets)} WHERE device_id=?", vals)
+        else:
+            cols.update({"device_id": device_id, "created_at": stamp, "updated_at": stamp})
+            keys = list(cols.keys())
+            con.execute("INSERT INTO user_endpoints(%s) VALUES(%s)"
+                        % (",".join(keys), ",".join(["?"] * len(keys))),
+                        [cols[k] for k in keys])
+        con.commit()
+    return get_endpoint(device_id)
+
+
+def list_endpoints(limit=15):
+    with db() as con:
+        return [dict(r) for r in con.execute(
+            "SELECT * FROM user_endpoints ORDER BY updated_at DESC LIMIT ?", (int(limit),)).fetchall()]
+
+
+# --- Full-screen ad reward anti-cheat ---
+def has_ad_impression(ad_id, device_id):
+    with db() as con:
+        return bool(con.execute("""SELECT 1 FROM ad_stats WHERE ad_id=? AND device_id=? AND event='impression'
+                                   LIMIT 1""", (int(ad_id), device_id)).fetchone())
+
+
+def ad_reward_today(device_id):
+    with db() as con:
+        return con.execute("""SELECT COUNT(*) c FROM ad_stats WHERE device_id=? AND event='reward'
+                              AND created_at LIKE ?""", (device_id, _today() + "%")).fetchone()["c"]
+
+
+# --- One-button user cleanup ---
+def wipe_users_keep_latest():
+    """Delete every user except the newest row, plus their logs/seen/endpoint rows.
+    Returns {"deleted": n, "kept": device_id}."""
+    with db() as con:
+        newest = con.execute("SELECT id, device_id FROM users ORDER BY id DESC LIMIT 1").fetchone()
+        keep = newest["id"] if newest else -1
+        deleted = con.execute("SELECT COUNT(*) c FROM users WHERE id != ?", (keep,)).fetchone()["c"]
+        con.execute("DELETE FROM users WHERE id != ?", (keep,))
+        for table in ("usage_logs", "notice_seen", "user_endpoints"):
+            con.execute(f"DELETE FROM {table} WHERE device_id NOT IN (SELECT device_id FROM users)")
+        con.commit()
+    return {"deleted": deleted, "kept": (newest["device_id"] if newest else "")}
+
 

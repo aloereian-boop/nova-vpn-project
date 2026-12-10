@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.3.8 UI additions - Persian. Keys mirror res/values/strings_138.xml exactly. -->
+<resources>
+
+    <string name="n138_app_name">آینده وی‌پی‌ان</string>
+    <string name="n138_tagline">اتصال امن و سریع</string>
+    <string name="n138_subtitle">ترافیک شما، قانون شما</string>
+    <string name="n138_status_off">متصل نیستید</string>
+    <string name="n138_status_on">متصل هستید</string>
+    <string name="n138_status_connecting">در حال اتصال…</string>
+    <string name="n138_status_hint_off">برای اتصال دکمه را بزنید</string>
+    <string name="n138_status_hint_on">اتصال شما محافظت می‌شود</string>
+    <string name="n138_btn_connect">وصل شدن</string>
+    <string name="n138_btn_disconnect">قطع اتصال</string>
+    <string name="n138_quota_title">حجم</string>
+    <string name="n138_quota_fair">مصرف منصفانه</string>
+    <string name="n138_server_label">سرور</string>
+    <string name="n138_server_private">سرور اختصاصی</string>
+    <string name="n138_speed_down">سرعت دانلود</string>
+    <string name="n138_speed_up">سرعت آپلود</string>
+    <string name="n138_speed_ping">پینگ</string>
+    <string name="n138_bar_test">تست</string>
+    <string name="n138_bar_volume">گردونه</string>
+    <string name="n138_bar_channel">کانال</string>
+    <string name="n138_bar_ad">حمایت</string>
+    <string name="n138_ad_button">تماشای آگهی</string>
+    <string name="n138_ad_reward_hint">با دیدن یک ویدیوی کوتاه حجم بگیرید</string>
+    <string name="n138_wheel_title">🎁 گردونه حجم</string>
+    <string name="n138_wheel_spin">بچرخان</string>
+    <string name="n138_wheel_wait">⏳ %1$s تا چرخش بعدی</string>
+    <string name="n138_test_title">تست سرعت</string>
+    <string name="n138_test_start">شروع تست</string>
+    <string name="n138_test_down">دانلود</string>
+    <string name="n138_test_up">آپلود</string>
+    <string name="n138_test_ping">پینگ</string>
+    <string name="n138_test_again">تکرار تست</string>
+    <string name="n138_menu_settings">تنظیمات</string>
+    <string name="n138_menu_servers">سرورها</string>
+    <string name="n138_menu_themes">پوسته‌ها</string>
+    <string name="n138_menu_about">درباره</string>
+    <string name="n138_menu_exit">خروج</string>
+    <string name="n138_add_volume">افزودن حجم</string>
+
+    <string name="n138_wheel_fetching">در حال دریافت…</string>
+    <string name="n138_wheel_spinning">در حال چرخش…</string>
+    <string name="n138_wheel_off">گردونه فعلاً خاموش است</string>
+    <string name="n138_wheel_last">جایزه قبلی: %1$s</string>
+    <string name="n138_wheel_retry">فردا دوباره امتحان کنید</string>
+    <string name="n138_wheel_net_error">سر پاسخ نمی‌دهد. اتصال اینترنت را بررسی کنید.</string>
+    <string name="n138_hub_hours">⏳ %1$s ساعت تا چرخش بعدی</string>
+    <string name="n138_hub_minutes">⏳ %1$s دقیقه تا چرخش بعدی</string>
+    <string name="n138_hub_seconds">⏳ حدود %1$s ثانیه تا چرخش بعدی</string>
+    <string name="n138_hub_go">🎁 بچرخان</string>
+    <string name="n138_kind_gb">به حجم شما اضافه شد</string>
+    <string name="n138_kind_days">مهلت شما زیاد شد</string>
+    <string name="n138_kind_created">سرور اختصاصی ساخته شد</string>
+    <string name="n138_kind_exists">سرور اختصاصی شما از قبل فعال است</string>
+    <string name="n138_kind_none">این بار نشد، دوباره فردا</string>
+    <string name="n138_wheel_close">بستن</string>
+    <string name="n138_wheel_subtitle">هر دو روز یک چرخش رایگان</string>
+
+    <string name="n138_speed_subtitle">سرعت واقعی خط شما اندازه‌گیری می‌شود</string>
+    <string name="n138_speed_running">در حال تست، شکیبا باشید…</string>
+    <string name="n138_speed_ping_step">اندازه‌گیری پینگ…</string>
+    <string name="n138_speed_down_step">اندازه‌گیری دانلود…</string>
+    <string name="n138_speed_up_step">اندازه‌گیری آپلود…</string>
+    <string name="n138_speed_done">تست تمام شد</string>
+    <string name="n138_speed_failed">تست انجام نشد. اتصال خود را بررسی کنید.</string>
+    <string name="n138_speed_busy">هم‌اکنون یک تست در حال اجراست</string>
+    <string name="n138_unit_mbps">%1$s مگابایت/ثانیه</string>
+    <string name="n138_unit_ms">%1$s میلی‌ثانیه</string>
+    <string name="n138_value_dash">—</string>
+
+</resources>

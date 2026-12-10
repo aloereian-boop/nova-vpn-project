@@ -75,4 +75,25 @@
     <string name="ping_pending">…</string>
     <string name="about_support">Support through the bot: %1$s</string>
     <string name="notif_speeds">↓ %1$s  ↑ %2$s</string>
+    <string name="bar_test">Test</string>
+    <string name="bar_volume">Free volume</string>
+    <string name="bar_channel">Channel</string>
+    <string name="bar_ad">Watch ad</string>
+    <string name="ad_watch_hint">Watch an ad, get extra volume</string>
+    <string name="private_server">Private server</string>
+    <string name="tag_private">private</string>
+    <string name="endpoint_ready">🔒 Your own server is ready; it only works inside the app</string>
+    <string name="reward_granted">🎁 %1$s added to your volume</string>
+    <string name="reward_capped">Today's ad rewards are used up, come back tomorrow</string>
+    <string name="reward_short">The ad was not watched to the end, no volume added</string>
+    <string name="reward_off">Ads are switched off right now</string>
+    <string name="reward_failed">The reward could not be recorded</string>
+    <string name="ping_measuring">ping …</string>
+    <string name="no_ad_now">No ad for you right now</string>
+    <string name="menu_more">More</string>
+    <string name="ad_watch_in">Watch for %1$d more seconds to collect</string>
+    <string name="ad_collect">Collect your volume</string>
+    <string name="tagline">Fast, private and free to run</string>
+    <string name="welcome_gift">🎁 %1$s GB install gift added to your account</string>
+    <string name="menu_exit">Exit</string>
 </resources>

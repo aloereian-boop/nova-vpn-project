@@ -75,4 +75,25 @@
     <string name="ping_pending">…</string>
     <string name="about_support">پشتیبانی از طریق ربات: %1$s</string>
     <string name="notif_speeds">↓ %1$s  ↑ %2$s</string>
+    <string name="bar_test">تست</string>
+    <string name="bar_volume">افزودن حجم</string>
+    <string name="bar_channel">کانال</string>
+    <string name="bar_ad">تمامای تبلیغ</string>
+    <string name="ad_watch_hint">با دیدن تبلیغ، حجم اضافه بگیر</string>
+    <string name="private_server">سرور اختصاصی</string>
+    <string name="tag_private">اختصاصی</string>
+    <string name="endpoint_ready">🔒 سرور اختصاصی تو ساخته شد؛ لینکش فقط داخل برنامه کار می‌کند</string>
+    <string name="reward_granted">🎁 %1$s به حجمت اضافه شد</string>
+    <string name="reward_capped">سهم تبلیغ امروزت تمام شده؛ فردا دوباره</string>
+    <string name="reward_short">تبلیغ را کامل ندیدی، حجمی اضافه نشد</string>
+    <string name="reward_off">تبلیغات الان خاموش است</string>
+    <string name="reward_failed">ثبت پاداش انجام نشد</string>
+    <string name="ping_measuring">پینگ …</string>
+    <string name="no_ad_now">الان تبلیغي برای تو نداریم</string>
+    <string name="menu_more">ادامه</string>
+    <string name="ad_watch_in">%1$d ثانیه صبر کن تا پاداش گرفته شود</string>
+    <string name="ad_collect">دریافت حجم</string>
+    <string name="tagline">اتصال امن، سریع و رایگان</string>
+    <string name="welcome_gift">🎁 %1$s گیگ هدیه نصب اول به حجم تو اضافه شد</string>
+    <string name="menu_exit">خروج</string>
 </resources>

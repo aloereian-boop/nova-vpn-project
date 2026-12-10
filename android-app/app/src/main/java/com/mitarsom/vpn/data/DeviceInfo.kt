@@ -108,4 +108,26 @@ object DeviceInfo {
 
     private fun uptimeSeconds(): Long =
         System.currentTimeMillis() / 1000L - android.os.SystemClock.elapsedRealtime() / 1000L
+
+    /**
+     * Second identity for the free-1-GB guard. ANDROID_ID alone is already stable across an
+     * uninstall, but it flips after a factory reset or a different signing key, so the install
+     * timestamp and the hardware strings ride along and the bot remembers the pair.
+     */
+    fun fingerprint(ctx: Context): String = runCatching {
+        val androidId = runCatching {
+            android.provider.Settings.Secure.getString(ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+        }.getOrNull().orEmpty()
+        val installed = runCatching {
+            if (Build.VERSION.SDK_INT >= 26) {
+                ctx.packageManager.getPackageInfo(ctx.packageName, 0).firstLoadTime.toLong()
+            } else 0L
+        }.getOrDefault(0L)
+        val raw = listOf(
+            androidId, Build.BRAND, Build.MODEL, Build.DEVICE, Build.HARDWARE,
+            Build.VERSION.INCREMENTAL, installed.toString()
+        ).joinToString("|")
+        java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())).take(43)
+    }.getOrDefault("")
 }
