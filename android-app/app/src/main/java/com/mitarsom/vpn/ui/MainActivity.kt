@@ -59,16 +59,6 @@ class MainActivity : AppCompatActivity() {
     }
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
-    private var gateInFlight = false
-    private val adGate = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        gateInFlight = false
-        if (result.resultCode == RESULT_OK) {
-            when (result.data?.getStringExtra(AdLockActivity.EXTRA_PLACEMENT)) {
-                "connect_full" -> ensureVpnPermission()
-                "disconnect_full" -> disconnect()
-            }
-        }
-    }
     private var errorShownFor = ""
 
     private val statusReceiver = object : BroadcastReceiver() {
@@ -98,7 +88,6 @@ class MainActivity : AppCompatActivity() {
         Theming.apply(this)
         appliedTheme = Prefs.theme
         super.onCreate(savedInstanceState)
-        gateInFlight = savedInstanceState?.getBoolean("gate_in_flight") ?: false
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
 
@@ -264,7 +253,7 @@ class MainActivity : AppCompatActivity() {
     private fun onConnectTapped() {
         b.root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         if (connected) {
-            openGate("disconnect_full")
+            disconnect()
         } else {
             val link = Prefs.selectedServerConfig
             if (link.isBlank()) {
@@ -281,19 +270,8 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, R.string.quota_exceeded, Toast.LENGTH_LONG).show()
                 return
             }
-            openGate("connect_full")
+            ensureVpnPermission()
         }
-    }
-
-    private fun openGate(placement: String) {
-        if (gateInFlight) return
-        gateInFlight = true
-        adGate.launch(Intent(this, AdLockActivity::class.java).putExtra(AdLockActivity.EXTRA_PLACEMENT, placement))
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean("gate_in_flight", gateInFlight)
-        super.onSaveInstanceState(outState)
     }
 
     private fun ensureVpnPermission() {

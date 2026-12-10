@@ -217,6 +217,9 @@ object V2rayConfigBuilder {
                 addProperty("tag", "tun")
                 addProperty("protocol", "tun")
                 add("settings", JsonObject().apply {
+                    // An empty name makes the core pick one by enumerating interfaces over netlink,
+                    // which Android denies to apps ("netlinkrib: permission denied"). Any name skips it.
+                    addProperty("name", "tun0")
                     addProperty("mtu", 1500)
                     addProperty("userLevel", 0)
                 })
