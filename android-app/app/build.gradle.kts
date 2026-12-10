@@ -16,15 +16,15 @@ android {
         applicationId = "com.mitarsom.vpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 19
-        versionName = "1.3.5"
+        versionCode = 20
+        versionName = "1.3.6"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
 
-        // IMPORTANT: set this to your deployed bot API URL (https)
-        buildConfigField("String", "API_BASE_URL", "\"https://mitarsom-ayande.loca.lt\"")
+        // The bot + API run on the VPS behind Caddy/TLS; change only here if the host moves.
+        buildConfigField("String", "API_BASE_URL", "\"https://api.ayande.fun\"")
         buildConfigField("String", "API_SECRET", "\"\"")
     }
 
