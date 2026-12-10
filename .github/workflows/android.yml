@@ -28,6 +28,20 @@ jobs:
         run: |
           mkdir -p android-app/app/libs
           curl -L -o android-app/app/libs/libv2ray.aar https://github.com/patterniha/AndroidLibXrayLite/releases/download/v26.12.8/libv2ray.aar
+          # The release AAR is bound with -androidapi 29, but the core is NDK-based and PattNG
+          # ships this same core on minSdk 24. Lower the declaration so the app keeps minSdk 26.
+          python3 - <<'PY'
+          import re, zipfile
+          p = 'android-app/app/libs/libv2ray.aar'
+          with zipfile.ZipFile(p) as z:
+              items = {n: z.read(n) for n in z.namelist()}
+          items['AndroidManifest.xml'] = re.sub(
+              rb'android:minSdkVersion="[0-9]+"', b'android:minSdkVersion="24"',
+              items['AndroidManifest.xml'])
+          with zipfile.ZipFile(p, 'w', zipfile.ZIP_DEFLATED) as z:
+              for n, b in items.items():
+                  z.writestr(n, b)
+          PY
 
       - name: Download geo assets
         run: |
