@@ -2,7 +2,6 @@ package com.mitarsom.vpn.data
 
 import android.content.Context
 import android.content.res.Configuration
-import android.view.View
 import java.util.Locale
 
 object LocaleCtx {
@@ -12,8 +11,8 @@ object LocaleCtx {
         val locale = Locale(lang)
         Locale.setDefault(locale)
         val cfg = Configuration(base.resources.configuration)
+        // Configuration.setLocale already derives layoutDirection from the locale's language.
         cfg.setLocale(locale)
-        cfg.direction = if (locale.language == "fa") View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         return base.createConfigurationContext(cfg)
     }
 }
