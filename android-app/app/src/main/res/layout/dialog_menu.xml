@@ -24,6 +24,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
+            android:layoutDirection="ltr"
             android:orientation="horizontal"
             android:paddingBottom="12dp">
 
@@ -46,6 +47,7 @@
             </FrameLayout>
 
             <TextView
+                android:id="@+id/menuAppName"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"

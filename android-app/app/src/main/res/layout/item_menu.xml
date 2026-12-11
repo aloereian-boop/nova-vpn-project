@@ -6,6 +6,7 @@
     android:layout_marginBottom="2dp"
     android:background="@drawable/bg_menu_row"
     android:gravity="center_vertical"
+    android:layoutDirection="ltr"
     android:orientation="horizontal"
     android:paddingHorizontal="14dp"
     android:paddingVertical="12dp">
@@ -39,7 +40,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="‹"
+        android:text="›"
         android:textColor="?attr/appAccent"
         android:textSize="18sp"
         android:textStyle="bold" />
