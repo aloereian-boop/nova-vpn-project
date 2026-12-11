@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 1.3.8 flat canvas: one tone per screen, no gradient, no glow. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient android:angle="270" android:startColor="?attr/appBgTop" android:centerColor="?attr/appBgMid" android:endColor="?attr/appBgBottom" android:type="linear" />
+    <solid android:color="?attr/appBgTop" />
 </shape>

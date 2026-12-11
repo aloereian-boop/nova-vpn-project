@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- One flat tint for the full-screen flash; the code animates its alpha, so no fade gradient. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient android:angle="270" android:startColor="?attr/appFlash" android:endColor="#00000000" android:type="linear" />
+    <solid android:color="?attr/appFlash" />
 </shape>

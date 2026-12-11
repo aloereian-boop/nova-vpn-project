@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Flat ring behind the connect button: a solid fill and one crisp stroke, no glow gradient. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <gradient android:angle="270" android:startColor="?attr/appRingGlowStart" android:centerColor="?attr/appRingGlowCenter" android:endColor="?attr/appRingGlowEnd" android:type="linear" />
+    <solid android:color="?attr/appRingGlowCenter" />
     <stroke android:width="2dp" android:color="?attr/appRingStroke" />
 </shape>

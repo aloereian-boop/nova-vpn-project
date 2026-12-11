@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Flat connected state: one solid fill, one stroke. The gradient version read as a glass sphere. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <gradient android:angle="270" android:startColor="?attr/appConnectStart" android:centerColor="?attr/appConnectCenter" android:endColor="?attr/appConnectEnd" android:type="linear" />
+    <solid android:color="?attr/appConnectCenter" />
     <stroke android:width="3dp" android:color="?attr/appConnectStroke" />
     <size android:width="180dp" android:height="180dp" />
 </shape>
