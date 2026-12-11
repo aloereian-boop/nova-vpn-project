@@ -321,7 +321,11 @@ class NovaVpnService : VpnService() {
     private fun startForegroundNotification() {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel("ayande_vpn", getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW)
+            // The shade prints the channel name above the ongoing notification, so it follows the
+            // heading the admin types in the bot. Re-creating a channel with the same id updates its
+            // name, which is why this runs on every connect instead of only the first one.
+            val label = Prefs.notifTitle.ifBlank { getString(R.string.notif_channel) }
+            val ch = NotificationChannel("ayande_vpn", label, NotificationManager.IMPORTANCE_LOW)
             nm.createNotificationChannel(ch)
         }
         startForeground(1, buildNotification(getString(R.string.notif_desc)))
