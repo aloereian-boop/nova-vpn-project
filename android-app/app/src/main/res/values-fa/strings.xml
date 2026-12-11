@@ -75,10 +75,10 @@
     <string name="ping_pending">…</string>
     <string name="about_support">پشتیبانی از طریق ربات: %1$s</string>
     <string name="notif_speeds">↓ %1$s  ↑ %2$s</string>
-    <string name="bar_test">تست</string>
-    <string name="bar_volume">افزودن حجم</string>
-    <string name="bar_channel">کانال</string>
-    <string name="bar_ad">تمامای تبلیغ</string>
+    <string name="bar_test">تست سرعت</string>
+    <string name="bar_volume">گردونه</string>
+    <string name="bar_channel">کانال تلگرام</string>
+    <string name="bar_ad">تماشای تبلیغ</string>
     <string name="ad_watch_hint">با دیدن تبلیغ، حجم اضافه بگیر</string>
     <string name="private_server">سرور اختصاصی</string>
     <string name="tag_private">اختصاصی</string>

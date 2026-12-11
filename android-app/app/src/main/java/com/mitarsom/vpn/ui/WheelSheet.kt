@@ -53,6 +53,16 @@ object WheelSheet {
         private var won: Prize? = null
         private var delivered = false
 
+        /**
+         * Slot number of every drawn slice, in the order they are painted.
+         *
+         * The API only returns enabled prizes but keeps their real slot in `i`, so with a disabled
+         * house the list position and the slot diverge. spinUntil() turns an angle, so it must be
+         * given a position - handing it the slot would park the pointer on a neighbour slice and a
+         * win would look like a loss.
+         */
+        private var slots: List<Int> = emptyList()
+
         fun start() {
             sheet.setContentView(b.root)
             // Let our own rounded, stroked layout be the sheet background - no white default panel.
@@ -106,12 +116,15 @@ object WheelSheet {
             if (!st.enabled || segs.isEmpty()) {
                 b.tvSub.text = activity.getString(R.string.n138_wheel_off)
                 b.tvHub.text = "🎁"
+                slots = emptyList()
                 b.wheel.setSlices(emptyList())
                 paintWheelColors()
                 return
             }
             paintWheelColors()
-            b.wheel.setSlices(segs.take(WheelView.MAX_SEGMENTS).map {
+            val shown = segs.take(WheelView.MAX_SEGMENTS)
+            slots = shown.map { it.i }
+            b.wheel.setSlices(shown.map {
                 WheelView.Slice(
                     UiText.str("seg_${it.i}", it.label ?: ""),
                     it.emoji ?: "🎁"
@@ -175,7 +188,7 @@ object WheelSheet {
                     val prize = res.prize
                     if (prize != null) {
                         // The server decided the slot; start the animation only now.
-                        b.wheel.spinUntil(prize.slot) {
+                        b.wheel.spinUntil(positionOf(prize.slot)) {
                             ui { reveal(prize) }
                         }
                     } else if (res.error == "cooldown") {
@@ -206,15 +219,38 @@ object WheelSheet {
             b.tvSub.text = activity.getString(R.string.n138_wheel_retry)
         }
 
-        private fun noteFor(p: Prize, ctx: Context): String = when (p.kind) {
-            "gb" -> ctx.getString(R.string.n138_kind_gb)
-            "days" -> ctx.getString(R.string.n138_kind_days)
-            "endpoint" -> when (p.endpoint) {
-                "created" -> ctx.getString(R.string.n138_kind_created)
-                "exists" -> ctx.getString(R.string.n138_kind_exists)
+        /** Server slot -> index in the drawn slice list, so the pointer lands on the won house. */
+        private fun positionOf(slot: Int): Int {
+            val at = slots.indexOf(slot)
+            return if (at >= 0) at else slot.coerceIn(0, (slots.size - 1).coerceAtLeast(0))
+        }
+
+        /**
+         * What the prize actually is, with the number the server granted. Saying only "added to your
+         * volume" left the user unsure whether they had won anything at all.
+         */
+        private fun noteFor(p: Prize, ctx: Context): String {
+            val amount = FaNum.num(p.amount)
+            val left = p.remaining_bytes.takeIf { it > 0L }?.let { human(it) }
+            val base = when (p.kind) {
+                "gb" -> ctx.getString(R.string.n138_kind_gb, amount)
+                "days" -> ctx.getString(R.string.n138_kind_days, amount)
+                "endpoint" -> when (p.endpoint) {
+                    "created" -> ctx.getString(R.string.n138_kind_created)
+                    "exists" -> ctx.getString(R.string.n138_kind_exists)
+                    else -> ctx.getString(R.string.n138_kind_none)
+                }
                 else -> ctx.getString(R.string.n138_kind_none)
             }
-            else -> ctx.getString(R.string.n138_kind_none)
+            return if (p.kind == "gb" && left != null) "$base\n" + ctx.getString(R.string.n138_kind_left, left) else base
+        }
+
+        private fun human(bytes: Long): String {
+            val units = arrayOf("B", "KB", "MB", "GB", "TB")
+            var v = bytes.toDouble()
+            var i = 0
+            while (v >= 1024 && i < units.size - 1) { v /= 1024; i++ }
+            return FaNum.num(String.format(Locale.US, if (i == 0) "%.0f %s" else "%.1f %s", v, units[i]))
         }
 
         // ------------------------------------------------------------ misc --

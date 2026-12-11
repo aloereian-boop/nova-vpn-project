@@ -51,8 +51,9 @@
     <string name="n138_hub_minutes">⏳ %1$s دقیقه تا چرخش بعدی</string>
     <string name="n138_hub_seconds">⏳ حدود %1$s ثانیه تا چرخش بعدی</string>
     <string name="n138_hub_go">🎁 بچرخان</string>
-    <string name="n138_kind_gb">به حجم شما اضافه شد</string>
-    <string name="n138_kind_days">مهلت شما زیاد شد</string>
+    <string name="n138_kind_gb">%1$s گیگابایت به حجم شما اضافه شد</string>
+    <string name="n138_kind_left">مانده شما: %1$s</string>
+    <string name="n138_kind_days">%1$s روز به مهلت شما اضافه شد</string>
     <string name="n138_kind_created">سرور اختصاصی ساخته شد</string>
     <string name="n138_kind_exists">سرور اختصاصی شما از قبل فعال است</string>
     <string name="n138_kind_none">این بار نشد، دوباره فردا</string>

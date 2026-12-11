@@ -130,16 +130,19 @@ class WheelView @JvmOverloads constructor(
     }
 
     /**
-     * Spin so that slice [slot] comes to rest under the top pointer.
+     * Spin so that slice [position] comes to rest under the top pointer.
      *
      * Geometry: slice i spans [i*seg, (i+1)*seg) clockwise from 12 o'clock in the disc's own
      * frame. After a clockwise rotation R the slice under the pointer satisfies
      * (center_i + R) = 0 (mod 360). We solve for the final absolute angle, add whole turns,
      * and land at a deterministic point inside the slice instead of dead-centre so repeated
      * wins on one slice still look organic.
+     *
+     * [position] is an index into the drawn slice list; the caller maps the server's slot number
+     * onto it, because the API skips disabled houses and keeps their real slot ids.
      */
     fun spinUntil(
-        slot: Int,
+        position: Int,
         seconds: Float = 3.4f,
         easing: DecelerateInterpolator = DecelerateInterpolator(1.8f),
         onEnd: () -> Unit
@@ -150,7 +153,7 @@ class WheelView @JvmOverloads constructor(
             if (!animating) onEnd()
             return
         }
-        val target = slot.coerceIn(0, n - 1)
+        val target = position.coerceIn(0, n - 1)
         val seg = 360f / n
         val centre = target * seg + seg / 2f
         // deterministic jitter kept inside +/-29% of the slice so the pointer always lands on it
@@ -160,7 +163,10 @@ class WheelView @JvmOverloads constructor(
         val base = if (rotationDeg < 0f) rotationDeg + 360f else rotationDeg
         var delta = finalLocal - base
         if (delta < 0f) delta += 360f
-        val turns = 4.5f
+        // Whole turns only. A half turn (4.5) silently moves the stop angle by 180°, which puts the
+        // slice *opposite* the winner under the pointer - on an eight-house wheel that turned every
+        // prize into a visible "پوچ".
+        val turns = 4f
         fromDeg = rotationDeg
         toDeg = rotationDeg + delta + 360f * turns
         this.easing = easing

@@ -57,8 +57,9 @@
     <string name="n138_hub_minutes">⏳ %1$s minutes until next spin</string>
     <string name="n138_hub_seconds">⏳ about %1$s seconds left</string>
     <string name="n138_hub_go">🎁\nSpin</string>
-    <string name="n138_kind_gb">Added to your volume</string>
-    <string name="n138_kind_days">Your deadline was extended</string>
+    <string name="n138_kind_gb">%1$s GB added to your volume</string>
+    <string name="n138_kind_left">Your remaining volume: %1$s</string>
+    <string name="n138_kind_days">%1$s days added to your deadline</string>
     <string name="n138_kind_created">A dedicated server was created</string>
     <string name="n138_kind_exists">Your dedicated server already exists</string>
     <string name="n138_kind_none">No luck this time, try again tomorrow</string>

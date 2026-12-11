@@ -75,9 +75,9 @@
     <string name="ping_pending">…</string>
     <string name="about_support">Support through the bot: %1$s</string>
     <string name="notif_speeds">↓ %1$s  ↑ %2$s</string>
-    <string name="bar_test">Test</string>
-    <string name="bar_volume">Free volume</string>
-    <string name="bar_channel">Channel</string>
+    <string name="bar_test">Speed test</string>
+    <string name="bar_volume">Wheel</string>
+    <string name="bar_channel">Telegram channel</string>
     <string name="bar_ad">Watch ad</string>
     <string name="ad_watch_hint">Watch an ad, get extra volume</string>
     <string name="private_server">Private server</string>

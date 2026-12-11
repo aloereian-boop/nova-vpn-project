@@ -38,6 +38,11 @@ class ServersActivity : AppCompatActivity() {
         b.btnRefreshServers.setOnClickListener { loadServers(); loadUsage() }
         b.btnCheckStatus.setOnClickListener { checkAllStatus() }
         b.rvServers.layoutManager = LinearLayoutManager(this)
+        // The usage card lives here since 1.3.8, so its heading follows the bot's wording too.
+        b.tvUsageTitle.text = UiText.strRes("quota_title", this, R.string.your_traffic)
+        Stickers.set(b.stickerVault, UiText.lottieAsset(this, "volume", "emoji_vault.json"))
+        b.stickerVault.loop(true)
+        b.stickerVault.playAnimation()
         loadServers()
         loadUsage()
     }

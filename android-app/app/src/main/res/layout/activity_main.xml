@@ -29,13 +29,15 @@
             android:paddingTop="14dp"
             android:paddingBottom="18dp">
 
-            <!-- Header. The animated sticker on the leading side is the menu button. -->
+            <!-- Header. The animated sticker on the left is the menu button; the drawer opens from
+                 that same edge, so the leading corner stays LTR even in the Persian locale. -->
             <LinearLayout
                 android:id="@+id/headerBlock"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_card"
                 android:gravity="center_vertical"
+                android:layoutDirection="ltr"
                 android:orientation="horizontal"
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="10dp">
@@ -303,70 +305,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Quota strip -->
-            <LinearLayout
-                android:id="@+id/cardQuota"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_card"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/tvQuotaTitle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/your_traffic"
-                        android:textColor="?attr/appText"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvQuotaPct"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textColor="?attr/appAccent"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <ProgressBar
-                    android:id="@+id/progressQuota"
-                    style="?android:attr/progressBarStyleHorizontal"
-                    android:layout_width="match_parent"
-                    android:layout_height="8dp"
-                    android:layout_marginTop="10dp"
-                    android:max="100"
-                    android:progress="0"
-                    android:progressBackgroundTint="?attr/appPillFill"
-                    android:progressTint="?attr/appAccent" />
-
-                <TextView
-                    android:id="@+id/tvQuotaInfo"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/loading"
-                    android:textColor="?attr/appTextMuted"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/tvFairInfo"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:textColor="?attr/appTextMuted"
-                    android:textSize="12sp"
-                    android:visibility="gone" />
-            </LinearLayout>
+            <!-- The usage card lives on the server screen; the home screen only connects. -->
 
             <!-- Server picker. A won/earned private inbound overrides the list and says so here. -->
             <LinearLayout
@@ -478,13 +417,15 @@
 
             <TextView
                 android:id="@+id/barTestLabel"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:gravity="center"
                 android:maxLines="1"
                 android:text="@string/bar_test"
                 android:textColor="?attr/appTextMuted"
-                android:textSize="11sp" />
+                android:textSize="10sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -510,13 +451,15 @@
 
             <TextView
                 android:id="@+id/barVolumeLabel"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:gravity="center"
                 android:maxLines="1"
                 android:text="@string/bar_volume"
                 android:textColor="?attr/appTextMuted"
-                android:textSize="11sp" />
+                android:textSize="10sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -542,13 +485,15 @@
 
             <TextView
                 android:id="@+id/barChannelLabel"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:gravity="center"
                 android:maxLines="1"
                 android:text="@string/bar_channel"
                 android:textColor="?attr/appTextMuted"
-                android:textSize="11sp" />
+                android:textSize="10sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -574,13 +519,15 @@
 
             <TextView
                 android:id="@+id/barAdLabel"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:gravity="center"
                 android:maxLines="1"
                 android:text="@string/bar_ad"
                 android:textColor="?attr/appTextMuted"
-                android:textSize="11sp" />
+                android:textSize="10sp" />
         </LinearLayout>
     </LinearLayout>
 

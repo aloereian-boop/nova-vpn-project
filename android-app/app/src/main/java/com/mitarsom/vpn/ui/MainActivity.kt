@@ -206,7 +206,6 @@ class MainActivity : AppCompatActivity() {
     private fun applyCopy() {
         b.tvAppName.text = UiText.strRes("app_name", this, R.string.app_name)
         b.tvTagline.text = UiText.strRes("tagline", this, R.string.tagline)
-        b.tvQuotaTitle.text = UiText.strRes("quota_title", this, R.string.your_traffic)
         b.barTestLabel.text = UiText.strRes("bar_test", this, R.string.bar_test)
         b.barVolumeLabel.text = UiText.strRes("bar_volume", this, R.string.bar_volume)
         b.barChannelLabel.text = UiText.strRes("bar_channel", this, R.string.bar_channel)
@@ -719,40 +718,9 @@ class MainActivity : AppCompatActivity() {
                         // The tunnel reads the cap at connect time, so a fresh value has to land
                         // here too and not only inside flushUsage. 0 clears it: fairness is off.
                         Prefs.speedCapKbps = it.speed_cap_kbps
-                        renderQuota(it)
                     }
                 }
         }
-    }
-
-    /**
-     * Quota bar under the orb. Replaces the removed "total" line with the two figures that decide
-     * whether the user can keep going: how much of the allowance is gone and what is left.
-     */
-    private fun renderQuota(p: UserProfile) {
-        val quota = p.quota_bytes
-        val used = p.used_bytes
-        val left = (quota - used).coerceAtLeast(0L)
-        val pct = if (quota > 0) (used * 100 / quota).toInt().coerceIn(0, 100) else 0
-        b.progressQuota.progress = pct
-        b.tvQuotaPct.text = "$pct%"
-        b.tvQuotaInfo.text = buildString {
-            append(fmtBytes(used))
-            if (quota > 0) {
-                append(" / ")
-                append(fmtBytes(quota))
-                append(" · ")
-                append(getString(R.string.remaining))
-                append(" ")
-                append(fmtBytes(left))
-            }
-        }
-        val fair = buildString {
-            if (p.speed_cap_kbps > 0) appendLine(getString(R.string.speed_cap_value, p.speed_cap_kbps))
-            if (p.online_peers > 0) append(getString(R.string.online_count_value, p.online_peers))
-        }.trim()
-        b.tvFairInfo.text = fair
-        b.tvFairInfo.visibility = if (fair.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun checkNotice() {

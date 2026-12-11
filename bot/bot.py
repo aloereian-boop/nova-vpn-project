@@ -1,4 +1,6 @@
 import os
+import gzip
+import io
 import json
 import asyncio
 import zipfile
@@ -1892,6 +1894,28 @@ async def cb_str_reset_yes(cb: CallbackQuery):
     await cb.answer("Cleared")
 
 # --- Stickers / custom emoji -> Lottie ---
+def _lottie_from_blob(raw):
+    """Turns a Telegram animated sticker into the Lottie dict the app plays.
+
+    A .tgs payload is a *gzip* compressed Lottie JSON; a premium custom emoji can also arrive as a zip
+    holding the json, and a hand-made file may be plain json. All three are the same animation, so all
+    three are read here instead of guessing one extension.
+    """
+    if raw[:2] == b"\x1f\x8b":
+        raw = gzip.decompress(raw)
+    elif raw[:4] in (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"):
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            names = [n for n in zf.namelist() if n.lower().endswith(".json")]
+            if not names:
+                raise ValueError("no json inside the archive")
+            raw = zf.read(names[0])
+    lottie = json.loads(raw.decode("utf-8", "replace").lstrip("﻿"))
+    if not isinstance(lottie, dict):
+        raise ValueError("not a lottie object")
+    if not any(k in lottie for k in ("v", "layers", "w", "h")):
+        raise ValueError("json is not a lottie animation")
+    return lottie
+
 @router.callback_query(F.data.startswith("stk:"))
 async def cb_stk(cb: CallbackQuery, state: FSMContext):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
@@ -1950,17 +1974,10 @@ async def stk_sticker(msg: Message, state: FSMContext, bot: Bot):
     except Exception as e:
         return await msg.answer(f"⛔️ دانلود از تلگرام ناموفق: {str(e)[:140]}")
     try:
-        with zipfile.ZipFile(tgs_path) as zf:
-            names = [n for n in zf.namelist() if n.lower().endswith(".json")]
-            if not names:
-                raise ValueError("no json inside")
-            lottie = json.loads(zf.read(names[0]).decode("utf-8", "replace"))
-            if not isinstance(lottie, dict):
-                raise ValueError("not a lottie object")
-            if not any(k in lottie for k in ("v", "layers", "w", "h")):
-                raise ValueError("json is not a lottie animation")
-    except Exception:
-        return await msg.answer("⛔️ این فایل ZIP/JSON (Lottie) نبود؛ چیزی ذخیره نشد.\n"
+        with open(tgs_path, "rb") as f:
+            lottie = _lottie_from_blob(f.read())
+    except Exception as e:
+        return await msg.answer(f"⛔️ این فایل Lottie نبود ({str(e)[:120]})؛ چیزی ذخیره نشد.\n"
                                 "یک استیکر TGS یا ایموجی پرمیوم واقعی بفرستید.")
     blob = json.dumps(lottie, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     final = os.path.join(sticker_dir(), slot + ".json")
