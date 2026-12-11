@@ -214,7 +214,7 @@ class MainActivity : AppCompatActivity() {
         barIcon(b.barVolumeIcon, "volume", "emoji_wheel.json")
         barIcon(b.barChannelIcon, "channel", "emoji_club.json")
         barIcon(b.barAdIcon, "ad", "emoji_coin.json")
-        Stickers.set(b.stickerHeader, UiText.lottieAsset(this, "header", Theming.headerSticker(Prefs.theme)))
+        Stickers.set(b.stickerHeader, UiText.headerAsset(this, Theming.headerSticker(Prefs.theme)))
         b.stickerHeader.loop(true)
         b.stickerHeader.playAnimation()
     }

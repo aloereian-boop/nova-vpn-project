@@ -306,6 +306,32 @@ object UiText {
             .getString("device_id", "") ?: ""
     }.getOrDefault("")
 
+    /**
+     * Sticker the admin painted for palette [theme], or [fallbackAsset]. Keys are `theme_<name>` - the
+     * same names the bot writes, and safe after [stickerFile]'s sanitizer.
+     */
+    fun themeAsset(context: Context, theme: String?, fallbackAsset: String): String {
+        val name = theme?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it.all { c -> c.isLetterOrDigit() || c == '_' } }
+            ?: return fallbackAsset
+        return lottieAsset(context, "theme_$name", fallbackAsset)
+    }
+
+    /**
+     * Header artwork: the active palette's own sticker, then the shared `header` slot, then the built-in
+     * emoji, so a sticker bought for one theme never shows up inside another.
+     */
+    fun headerAsset(context: Context, builtIn: String): String {
+        val own = themeAsset(context, themeOf(context), "")
+        return if (own.isNotEmpty()) own else lottieAsset(context, "header", builtIn)
+    }
+
+    /** Theme the device is showing; read straight from the pref file, like [deviceIdOf]. */
+    private fun themeOf(context: Context): String = runCatching {
+        context.applicationContext
+            .getSharedPreferences("nova_prefs", Context.MODE_PRIVATE)
+            .getString("theme", "") ?: ""
+    }.getOrDefault("")
+
     private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 }
 

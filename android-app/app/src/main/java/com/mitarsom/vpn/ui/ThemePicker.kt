@@ -50,7 +50,9 @@ object ThemePicker {
             fun bind(name: String, onPick: (String) -> Unit) {
                 val ctx = item.root.context
                 item.themeLabel.text = Theming.label(name)
-                Stickers.set(item.themeEmoji, Theming.EMOJI[name] ?: "sticker.json")
+                // The admin's own artwork for this palette wins; the built-in emoji is the fallback.
+                Stickers.set(item.themeEmoji,
+                    UiText.themeAsset(ctx, name, Theming.EMOJI[name] ?: "sticker.json"))
                 item.themeEmoji.loop(true)
                 item.themeEmoji.playAnimation()
                 val active = Prefs.theme.equals(name, ignoreCase = true)

@@ -152,7 +152,7 @@ object AppMenu {
         binding.menuAppName.text = UiText.strRes("app_name", activity, R.string.app_name)
         // Same admin slot as the home header, so the drawer cannot show a different sticker.
         Stickers.set(binding.menuHeaderSticker,
-            UiText.lottieAsset(activity, "header", Theming.headerSticker(Prefs.theme)))
+            UiText.headerAsset(activity, Theming.headerSticker(Prefs.theme)))
         binding.menuHeaderSticker.loop(true)
         binding.menuHeaderSticker.playAnimation()
 
