@@ -57,8 +57,9 @@ UI_STRING_KEYS = [
     ("menu_settings", "منو: تنظیمات", "آیتم منو."),
     ("menu_servers", "منو: سرورها", "آیتم منو."),
     ("menu_themes", "منو: تم‌ها", "آیتم منو."),
-    ("menu_about", "منو: درباره", "آیتم منو."),
-    ("menu_exit", "منو: خروج", "آیتم منو."),
+    ("menu_about", "منو: درباره ما", "آیتم منو."),
+    ("menu_reload", "منو: بروزرسانی از سرور", "آیتم منو؛ کش متن و استیکر را خالی می‌کند و همه‌چیز را دوباره از سرور می‌گیرد."),
+    ("about_text", "متن کامل درباره ما", "هر چه اینجا بنویسید جای کل متن پنجرهٔ «درباره ما» می‌نشیند؛ لینک t.me داخل آن مستقیم در تلگرام باز می‌شود. خالی بماند، متن پیش‌فرض نمایش داده می‌شود."),
     ("support_label", "پشتیبانی", "برچسب دکمه پشتیبانی."),
     ("channel_label", "کانال", "برچسب دکمه کانال."),
     ("add_volume", "افزودن حجم", "دکمه خرید/دریافت حجم."),
@@ -85,7 +86,7 @@ WHEEL_DEFAULTS = [
 
 STICKER_SLOTS = ["header", "power_on", "power_off", "splash", "wheel", "prize",
                  "test", "volume", "channel", "ad", "servers", "themes", "usage",
-                 "about", "support", "exit"]
+                 "about", "support", "reload", "quota", "gift", "phone", "exit"]
 SLOT_RE = re.compile(r"^[a-z0-9_]{1,32}$")
 _FP_RE = re.compile(r"^[0-9a-f]{64}$")
 

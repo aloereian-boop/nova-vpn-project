@@ -29,7 +29,7 @@ object AppMenu {
         val about: () -> Unit,
         val wheel: () -> Unit = {},
         val test: () -> Unit = {},
-        val exit: () -> Unit = {}
+        val reload: () -> Unit = {}
     )
 
     private class Entry(val asset: String, val label: String, val value: String?, val action: () -> Unit)
@@ -47,7 +47,7 @@ object AppMenu {
         "about" to "emoji_about.json",
         "gift" to "emoji_gift.json",
         "phone" to "emoji_phone.json",
-        "exit" to "emoji_duck.json"
+        "reload" to "emoji_reload.json"
     )
 
     /**
@@ -90,23 +90,24 @@ object AppMenu {
         UiText.strRes(if (key.startsWith("menu_")) key else "menu_$key", activity, res)
 
     private fun builtIn(activity: Activity, a: Actions): List<Entry> = listOf(
-        Entry(icon("servers"), label(activity, "menu_servers", R.string.menu_servers), null, a.servers),
+        Entry(icon(activity, "servers"), label(activity, "menu_servers", R.string.menu_servers), null, a.servers),
         Entry(
             UiText.lottieAsset(activity, "themes", Theming.headerSticker(Prefs.theme)),
             label(activity, "menu_themes", R.string.menu_themes),
             Theming.label(Prefs.theme),
             a.themes
         ),
-        Entry(icon("usage"), label(activity, "usage", R.string.menu_usage), null, a.usage),
-        Entry(icon("wheel"), label(activity, "bar_volume", R.string.bar_volume), null, a.wheel),
-        Entry(icon("channel"), label(activity, "channel", R.string.menu_channel), null, a.channel),
-        Entry(icon("about"), label(activity, "menu_about", R.string.menu_about), null, a.about),
-        Entry(icon("test"), label(activity, "bar_test", R.string.bar_test), null, a.test),
-        Entry(icon("exit"), label(activity, "menu_exit", R.string.menu_exit), null, a.exit)
+        Entry(icon(activity, "usage"), label(activity, "usage", R.string.menu_usage), null, a.usage),
+        Entry(icon(activity, "wheel"), label(activity, "bar_volume", R.string.bar_volume), null, a.wheel),
+        Entry(icon(activity, "channel"), label(activity, "channel", R.string.menu_channel), null, a.channel),
+        Entry(icon(activity, "about"), label(activity, "menu_about", R.string.menu_about), null, a.about),
+        Entry(icon(activity, "test"), label(activity, "bar_test", R.string.bar_test), null, a.test),
+        Entry(icon(activity, "reload"), label(activity, "menu_reload", R.string.menu_reload), null, a.reload)
     )
 
-    private fun icon(key: String, fallback: String = "emoji_duck.json"): String =
-        ICONS[key] ?: fallback
+    /** Every icon goes through the bot's sticker slots, so a premium emoji can replace any row. */
+    private fun icon(activity: Activity, key: String, fallback: String = "emoji_duck.json"): String =
+        UiText.lottieAsset(activity, key, ICONS[key] ?: fallback)
 
     /**
      * `nav_top` / `nav_bottom` hold one "title|target" per line, exactly as the bot's navigation
@@ -131,7 +132,7 @@ object AppMenu {
             }
             // An override from the bot wins, then the per-action emoji, and a repeat is replaced by
             // the first face nobody has taken yet: the admin asked for one emoji per item, never two.
-            var asset = UiText.lottieAsset(activity, key, icon(key))
+            var asset = UiText.lottieAsset(activity, key, ICONS[key] ?: "emoji_duck.json")
             if (asset in used) asset = (ICONS.values + "emoji_duck.json").first { it !in used }
             used.add(asset)
             val value = if (key == "themes") Theming.label(Prefs.theme) else null
@@ -148,7 +149,7 @@ object AppMenu {
         "about" -> a.about
         "wheel", "volume", "gift" -> a.wheel
         "test", "speed" -> a.test
-        "exit", "close" -> a.exit
+        "reload", "refresh", "update" -> a.reload
         else -> null
     }
 

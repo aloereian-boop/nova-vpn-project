@@ -61,8 +61,9 @@ object UiText {
         "menu_settings" to "منو: تنظیمات",
         "menu_servers" to "منو: سرورها",
         "menu_themes" to "منو: پوسته‌ها",
-        "menu_about" to "منو: درباره",
-        "menu_exit" to "منو: خروج",
+        "menu_about" to "منو: درباره ما",
+        "menu_reload" to "منو: بروزرسانی از سرور",
+        "about_text" to "متن کامل درباره ما",
         "add_volume" to "دکمه افزودن حجم"
     )
 
@@ -74,7 +75,7 @@ object UiText {
 
     private val gson = Gson()
     private val http: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)
         .build()
@@ -121,6 +122,27 @@ object UiText {
 
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
+    /**
+     * The drawer's «بروزرسانی از سرور» row: forget every cached string and sticker file, then pull
+     * `/api/v1/ui` again regardless of the five-minute throttle, so an admin change shows up the
+     * moment the user asks for it. [onReady] runs on the main thread, like [refresh].
+     */
+    fun reload(context: Context, onReady: (() -> Unit)? = null) {
+        val app = context.applicationContext
+        appCtx = app
+        synchronized(refreshLock) { lastRefreshAt = System.currentTimeMillis() }
+        bg138 {
+            runCatching {
+                sp(app).edit().clear().apply()
+                stringsCache = null
+                stickerCache = null
+                File(app.cacheDir, STICKER_DIR).listFiles()?.forEach { it.delete() }
+                doRefresh(app)
+            }
+            if (onReady != null) mainHandler.post { runCatching { onReady() } }
+        }
+    }
+
     private fun doRefresh(app: Context) {
         val data = getEnvelope(app, "/api/v1/ui", "") ?: return
         handleUiPayload(app, data)
@@ -166,20 +188,25 @@ object UiText {
         val safeSlot = slot.replace(Regex("[^A-Za-z0-9_]"), "_")
         if (safeSlot.isEmpty()) return false
         val raw = spec.url ?: return false
-        val full = if (raw.startsWith("http")) raw else base() + (if (raw.startsWith("/")) raw else "/$raw")
-        return runCatching {
-            val req = Request.Builder().url(full).get().build()
-            http.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use false
-                val body = resp.body?.string() ?: return@use false
-                val trimmed = body.trimStart()
-                if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return@use false
-                val dir = File(app.cacheDir, STICKER_DIR)
-                if (!dir.isDirectory) dir.mkdirs()
-                File(dir, "$safeSlot.json").writeText(body)
-                true
-            }
-        }.getOrDefault(false)
+        val urls = if (raw.startsWith("http")) listOf(raw)
+        else bases(app).map { it + (if (raw.startsWith("/")) raw else "/$raw") }
+        for (full in urls) {
+            val ok = runCatching {
+                val req = Request.Builder().url(full).get().build()
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use false
+                    val body = resp.body?.string() ?: return@use false
+                    val trimmed = body.trimStart()
+                    if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return@use false
+                    val dir = File(app.cacheDir, STICKER_DIR)
+                    if (!dir.isDirectory) dir.mkdirs()
+                    File(dir, "$safeSlot.json").writeText(body)
+                    true
+                }
+            }.getOrDefault(false)
+            if (ok) return true
+        }
+        return false
     }
 
     // ---------------------------------------------------------------- read --
@@ -244,57 +271,94 @@ object UiText {
     /** Blocking POST of `/api/v1/wheel/spin`; never throws, see [SpinResult]. */
     fun spin(context: Context, deviceId: String = ""): SpinResult {
         val id = deviceId.ifEmpty { deviceIdOf(context) }
-        return runCatching {
-            val req = Request.Builder()
-                .url(base() + "/api/v1/wheel/spin")
-                .header("Accept", "application/json")
-                .header("X-Device-Id", id)
-                .post("{}".toRequestBody(JSON_TYPE))
-                .build()
-            http.newCall(req).execute().use { resp ->
-                val root = runCatching { gson.fromJson(resp.body?.string(), JsonObject::class.java) }
-                    .getOrNull() ?: return@use SpinResult(false, "net", 0, null)
-                val ok = root.get("ok")?.let { it.isJsonPrimitive && it.asBoolean } == true
-                val data = root.getAsJsonObject("data")
-                if (ok && data != null) {
-                    val p = runCatching { gson.fromJson(data, Prize::class.java) }.getOrNull()
-                    if (p != null) SpinResult(true, null, 0, p)
-                    else SpinResult(false, "net", 0, null)
-                } else {
+        for (b in bases(context)) {
+            try {
+                val req = Request.Builder()
+                    .url(b + "/api/v1/wheel/spin")
+                    .header("Accept", "application/json")
+                    .header("X-Device-Id", id)
+                    .post("{}".toRequestBody(JSON_TYPE))
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    rememberBase(context, b)
+                    val root = runCatching { gson.fromJson(resp.body?.string(), JsonObject::class.java) }
+                        .getOrNull() ?: return SpinResult(false, "net", 0, null)
+                    val ok = root.get("ok")?.let { it.isJsonPrimitive && it.asBoolean } == true
+                    val data = root.getAsJsonObject("data")
+                    if (ok && data != null) {
+                        val p = runCatching { gson.fromJson(data, Prize::class.java) }.getOrNull()
+                        return if (p != null) SpinResult(true, null, 0, p) else SpinResult(false, "net", 0, null)
+                    }
                     val err = root.get("error")?.takeIf { it.isJsonPrimitive }?.asString ?: "off"
-                    val next = root.get("next_in_s")?.takeIf { it.isJsonPrimitive }
-                        ?.asInt ?: 0
-                    SpinResult(false, if (resp.code == 429) "cooldown" else err, next, null)
+                    val next = root.get("next_in_s")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
+                    return SpinResult(false, if (resp.code == 429) "cooldown" else err, next, null)
                 }
+            } catch (_: Exception) {
+                // Route unreachable (DNS/TLS/timeout): the next candidate gets its turn.
             }
-        }.getOrDefault(SpinResult(false, "net", 0, null))
+        }
+        return SpinResult(false, "net", 0, null)
     }
 
-    /** One guarded GET that unwraps the `{"ok":true,"data":{...}}` envelope. */
+    /** One guarded GET per route that unwraps the `{"ok":true,"data":{...}}` envelope. */
     private fun getEnvelope(context: Context, path: String, deviceId: String): JsonObject? {
-        return runCatching {
-            val req = Request.Builder()
-                .url(base() + path)
-                .header("Accept", "application/json")
-                .apply { if (deviceId.isNotEmpty()) header("X-Device-Id", deviceId) }
-                .get()
-                .build()
-            http.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val root = gson.fromJson(resp.body?.string(), JsonObject::class.java) ?: return@use null
-                val ok = root.get("ok")?.let { it.isJsonPrimitive && it.asBoolean } == true
-                if (!ok) {
-                    // The wheel answers {"ok":false,"error":"off"} when disabled - map that to an
-                    // explicitly disabled state instead of a fake network failure.
-                    val err = root.get("error")?.takeIf { it.isJsonPrimitive }?.asString
-                    return@use if (err == "off") JsonObject().apply { addProperty("enabled", false) } else null
+        for (b in bases(context)) {
+            val out = runCatching {
+                val req = Request.Builder()
+                    .url(b + path)
+                    .header("Accept", "application/json")
+                    .apply { if (deviceId.isNotEmpty()) header("X-Device-Id", deviceId) }
+                    .get()
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val root = gson.fromJson(resp.body?.string(), JsonObject::class.java) ?: return@use null
+                    val ok = root.get("ok")?.let { it.isJsonPrimitive && it.asBoolean } == true
+                    if (!ok) {
+                        // The wheel answers {"ok":false,"error":"off"} when disabled - map that to an
+                        // explicitly disabled state instead of a fake network failure.
+                        val err = root.get("error")?.takeIf { it.isJsonPrimitive }?.asString
+                        return@use if (err == "off") JsonObject().apply { addProperty("enabled", false) } else null
+                    }
+                    root.getAsJsonObject("data")
                 }
-                root.getAsJsonObject("data")
+            }.getOrNull()
+            if (out != null) {
+                rememberBase(context, b)
+                return out
             }
-        }.getOrNull()
+        }
+        return null
     }
 
-    private fun base(): String = BuildConfig.API_BASE_URL.trimEnd('/')
+    /**
+     * Same route list as ApiClient, rebuilt here so this object stays free of Prefs imports: the
+     * last working route (nova_prefs.api_base_url), the TLS domain, then plain HTTP on the domain
+     * and on the bare IP for operators that filter TLS or poison DNS.
+     */
+    private fun bases(context: Context): List<String> {
+        val out = LinkedHashSet<String>()
+        fun add(raw: String?) {
+            val t = raw?.trim()?.trimEnd('/') ?: return
+            if (t.isNotEmpty()) out.add(t)
+        }
+        add(runCatching {
+            context.applicationContext.getSharedPreferences("nova_prefs", Context.MODE_PRIVATE)
+                .getString("api_base_url", "")
+        }.getOrDefault(""))
+        add(BuildConfig.API_BASE_URL)
+        add("http://api.ayande.fun")
+        add("http://82.47.161.43")
+        return out.toList()
+    }
+
+    /** Both halves of the app read this one key, so a route proven here helps ApiClient too. */
+    private fun rememberBase(context: Context, base: String) {
+        runCatching {
+            context.applicationContext.getSharedPreferences("nova_prefs", Context.MODE_PRIVATE)
+                .edit().putString("api_base_url", base).apply()
+        }
+    }
 
     /**
      * Reads the device id straight from the shared preference file instead of importing Prefs,

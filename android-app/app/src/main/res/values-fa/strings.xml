@@ -59,7 +59,7 @@
     <string name="menu_themes">تم‌ها</string>
     <string name="menu_usage">سهمیه من</string>
     <string name="menu_channel">کانال تلگرام</string>
-    <string name="menu_about">درباره</string>
+    <string name="menu_about">درباره ما</string>
     <string name="quota_total">کل</string>
     <string name="speed_cap">سقف سرعت</string>
     <string name="online_now">کاربران آنلاین</string>
@@ -95,5 +95,7 @@
     <string name="ad_collect">دریافت حجم</string>
     <string name="tagline">اتصال امن، سریع و رایگان</string>
     <string name="welcome_gift">🎁 %1$s گیگ هدیه نصب اول به حجم تو اضافه شد</string>
-    <string name="menu_exit">خروج</string>
+    <string name="menu_reload">بروزرسانی از سرور</string>
+    <string name="reload_running">در حال گرفتن همه‌چیز از سرور…</string>
+    <string name="reload_done">همه‌چیز از سرور بروز شد</string>
 </resources>

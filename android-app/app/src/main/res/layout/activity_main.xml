@@ -15,15 +15,12 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_main">
 
-    <ScrollView
+    <!-- A fixed frame, not a ScrollView: the home screen must never drift up or down. -->
+    <FrameLayout
         android:id="@+id/mainScroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginBottom="86dp"
-        android:clipToPadding="false"
-        android:fillViewport="true"
-        android:overScrollMode="never"
-        android:scrollbars="none">
+        android:layout_marginBottom="86dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -382,7 +379,7 @@
             </LinearLayout>
 
         </LinearLayout>
-    </ScrollView>
+    </FrameLayout>
 
 
     <!-- Four taps, always at the very bottom edge of the phone. -->

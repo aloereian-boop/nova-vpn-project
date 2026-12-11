@@ -12,43 +12,69 @@ import java.util.concurrent.TimeUnit
 
 object ApiClient {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
     private val gson = Gson()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
-    private fun base(): String {
-        val custom = Prefs.apiBaseUrl.trim().trimEnd('/')
-        return if (custom.isNotBlank()) custom else BuildConfig.API_BASE_URL.trimEnd('/')
+
+    /**
+     * Routes tried in order: the last one that worked, then the TLS domain, then the same host and
+     * the bare IP over plain HTTP. Some Iranian operators filter the TLS handshake or poison the
+     * DNS answer while plain HTTP still passes, so a single hard-coded https URL left those phones
+     * without servers or updates until they connected a VPN - the very thing the app is for.
+     */
+    private val FALLBACK_BASES = listOf("http://api.ayande.fun", "http://82.47.161.43")
+
+    private fun candidates(): List<String> {
+        val out = LinkedHashSet<String>()
+        fun add(raw: String) {
+            val t = raw.trim().trimEnd('/')
+            if (t.isNotBlank()) out.add(t)
+        }
+        add(Prefs.apiBaseUrl)
+        add(BuildConfig.API_BASE_URL)
+        FALLBACK_BASES.forEach(::add)
+        return out.toList()
     }
 
-    private fun get(path: String): Pair<Boolean, String> {
-        val req = Request.Builder()
-            .url("${base()}$path")
-            .addHeader("X-Device-Id", Prefs.deviceId)
-            .addHeader("X-API-Secret", BuildConfig.API_SECRET)
-            .addHeader("bypass-tunnel-reminder", "true")
-            .build()
-        client.newCall(req).execute().use { resp ->
-            val body = resp.body?.string() ?: ""
-            return resp.isSuccessful to body
+    /**
+     * One call, retried on the next route only when the route itself failed (timeout, DNS, TLS,
+     * 5xx). A 4xx means the server heard us and refused, so the other routes would refuse too and
+     * retrying a POST like register/usage would only duplicate its side effects. The working route
+     * is remembered, so the common case stays a single request.
+     */
+    private fun request(path: String, payload: String?): Pair<Boolean, String> {
+        var last: Pair<Boolean, String> = false to ""
+        for (b in candidates()) {
+            try {
+                val rb = Request.Builder()
+                    .url("$b$path")
+                    .addHeader("X-Device-Id", Prefs.deviceId)
+                    .addHeader("X-API-Secret", BuildConfig.API_SECRET)
+                    .addHeader("bypass-tunnel-reminder", "true")
+                if (payload != null) rb.post(payload.toRequestBody(jsonType)) else rb.get()
+                client.newCall(rb.build()).execute().use { resp ->
+                    val body = resp.body?.string() ?: ""
+                    if (resp.isSuccessful) {
+                        if (Prefs.apiBaseUrl != b) Prefs.apiBaseUrl = b
+                        return true to body
+                    }
+                    last = false to body
+                    if (resp.code in 400..499) return last
+                }
+            } catch (e: Exception) {
+                Log.w("ApiClient", "route $b failed: ${e.javaClass.simpleName}")
+                last = false to (e.message ?: e.javaClass.simpleName)
+            }
         }
+        return last
     }
 
-    private fun post(path: String, map: Map<String, Any?>): Pair<Boolean, String> {
-        val payload = gson.toJson(map)
-        val req = Request.Builder()
-            .url("${base()}$path")
-            .post(payload.toRequestBody(jsonType))
-            .addHeader("X-Device-Id", Prefs.deviceId)
-            .addHeader("X-API-Secret", BuildConfig.API_SECRET)
-            .addHeader("bypass-tunnel-reminder", "true")
-            .build()
-        client.newCall(req).execute().use { resp ->
-            val body = resp.body?.string() ?: ""
-            return resp.isSuccessful to body
-        }
-    }
+    private fun get(path: String): Pair<Boolean, String> = request(path, null)
+
+    private fun post(path: String, map: Map<String, Any?>): Pair<Boolean, String> =
+        request(path, gson.toJson(map))
 
     /** Hands a crash or note to the bot. A report that cannot be sent must never mask the bug. */
     fun reportCrash(kind: String, text: String): Boolean = runCatching {

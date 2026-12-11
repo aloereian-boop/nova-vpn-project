@@ -59,7 +59,7 @@
     <string name="menu_themes">Themes</string>
     <string name="menu_usage">My quota</string>
     <string name="menu_channel">Telegram channel</string>
-    <string name="menu_about">About</string>
+    <string name="menu_about">About us</string>
     <string name="quota_total">Total</string>
     <string name="speed_cap">Speed limit</string>
     <string name="online_now">Users online</string>
@@ -95,5 +95,7 @@
     <string name="ad_collect">Collect your volume</string>
     <string name="tagline">Fast, private and free to run</string>
     <string name="welcome_gift">🎁 %1$s GB install gift added to your account</string>
-    <string name="menu_exit">Exit</string>
+    <string name="menu_reload">Reload from server</string>
+    <string name="reload_running">Updating everything from the server…</string>
+    <string name="reload_done">Everything is up to date</string>
 </resources>

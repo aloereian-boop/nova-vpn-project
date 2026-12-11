@@ -172,7 +172,7 @@ class MainActivity : AppCompatActivity() {
             about = { showAbout() },
             wheel = { spinWheel() },
             test = { SpeedTestSheet.show(this) },
-            exit = { finish() }
+            reload = { fullReload() }
         )
         b.menuPanel.root.layoutParams = b.menuPanel.root.layoutParams.apply {
             width = (resources.displayMetrics.widthPixels * 0.75f).toInt()
@@ -193,6 +193,39 @@ class MainActivity : AppCompatActivity() {
             if (prize != null) {
                 refreshEndpoint()
                 syncProfile()
+            }
+        }
+    }
+
+    private var reloading = false
+
+    /**
+     * The drawer's reload row: re-register, re-pull the private inbound and the profile, and make
+     * UiText drop its whole cache (strings AND sticker files) before fetching /api/v1/ui again, so
+     * everything on screen comes from the server, not from a five-minute-old cache.
+     */
+    private fun fullReload() {
+        if (reloading) return
+        reloading = true
+        toast(R.string.reload_running)
+        lifecycleScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    ApiClient.register(this@MainActivity)
+                    ApiClient.fetchEndpoint()
+                    ApiClient.fetchProfile().onSuccess { pendingProfile = it }
+                }
+            }
+            UiText.reload(applicationContext) {
+                if (Prefs.theme != appliedTheme) {
+                    recreate()
+                    return@reload
+                }
+                applyCopy()
+                renderState()
+                refreshServerLabel()
+                toast(R.string.reload_done)
+                reloading = false
             }
         }
     }
@@ -333,12 +366,18 @@ class MainActivity : AppCompatActivity() {
     private fun showAbout() {
         val crash = (com.mitarsom.vpn.data.CrashReporter.newest() ?: Prefs.lastCrash).take(1500)
         val bot = Prefs.botUsername.removePrefix("@")
+        // about_text is the admin's whole «درباره ما» body from the bot; empty keeps the built-in.
+        val custom = UiText.str("about_text", "").trim()
         val text = buildString {
-            appendLine("${getString(R.string.app_name)}  v${com.mitarsom.vpn.BuildConfig.VERSION_NAME}")
-            appendLine(getString(R.string.about_note))
-            // Support lives in the bot now, so the about sheet only has to hand out its handle.
-            if (bot.isNotBlank()) appendLine(getString(R.string.about_support, "https://t.me/$bot"))
-            if (Prefs.channelUrl.isNotBlank()) appendLine("📢 ${Prefs.channelUrl.removePrefix("https://")}")
+            appendLine("${UiText.strRes("app_name", this@MainActivity, R.string.app_name)}  v${com.mitarsom.vpn.BuildConfig.VERSION_NAME}")
+            if (custom.isNotEmpty()) {
+                appendLine(custom)
+            } else {
+                appendLine(getString(R.string.about_note))
+                // Support lives in the bot now, so the about sheet only has to hand out its handle.
+                if (bot.isNotBlank()) appendLine(getString(R.string.about_support, "https://t.me/$bot"))
+                if (Prefs.channelUrl.isNotBlank()) appendLine("📢 ${Prefs.channelUrl.removePrefix("https://")}")
+            }
             // The stack of the last crash: without adb this is how a device-only fault is readable.
             if (crash.isNotBlank()) {
                 appendLine()
@@ -347,17 +386,36 @@ class MainActivity : AppCompatActivity() {
             }
         }.trim()
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.menu_about)
+            .setTitle(UiText.strRes("menu_about", this, R.string.menu_about))
             .setMessage(text)
             .setPositiveButton(R.string.close_ok, null)
             .create()
         dialog.show()
-        // A plain message renders the links as text; Linkify makes tapping them open Telegram.
+        linkifyTelegram(dialog.findViewById(android.R.id.message))
+    }
+
+    /**
+     * Linkify's stock URLSpan always fires a plain ACTION_VIEW, which lands Telegram links in the
+     * browser. Re-point every detected link at [Links.open] so t.me handles open inside the
+     * Telegram app itself and only real web addresses fall back to the browser.
+     */
+    private fun linkifyTelegram(tv: android.widget.TextView?) {
+        if (tv == null) return
         runCatching {
-            dialog.findViewById<android.widget.TextView>(android.R.id.message)?.apply {
-                android.text.util.Linkify.addLinks(this, android.text.util.Linkify.WEB_URLS)
-                movementMethod = android.text.method.LinkMovementMethod.getInstance()
+            android.text.util.Linkify.addLinks(tv, android.text.util.Linkify.WEB_URLS)
+            val ss = tv.text as? android.text.Spannable ?: return@runCatching
+            ss.getSpans(0, ss.length, android.text.style.URLSpan::class.java).forEach { span ->
+                val start = ss.getSpanStart(span)
+                val end = ss.getSpanEnd(span)
+                val url = span.url ?: return@forEach
+                ss.removeSpan(span)
+                ss.setSpan(object : android.text.style.ClickableSpan() {
+                    override fun onClick(widget: View) {
+                        if (!Links.open(this@MainActivity, url)) Links.openBrowser(this@MainActivity, url)
+                    }
+                }, start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
+            tv.movementMethod = android.text.method.LinkMovementMethod.getInstance()
         }
     }
 
