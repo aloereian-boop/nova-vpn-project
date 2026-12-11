@@ -117,7 +117,6 @@ object AppMenu {
         val lines = (Prefs.navTop + "\n" + Prefs.navBottom).lines()
             .map { it.trim() }.filter { it.isNotEmpty() && it != "-" }
         if (lines.isEmpty()) return null
-        val used = HashSet<String>()
         val entries = ArrayList<Entry>()
         for (line in lines) {
             val title = line.substringBefore("|").trim()
@@ -130,11 +129,7 @@ object AppMenu {
                 val url = if (target.startsWith("@") || target.contains("://")) target else "https://t.me/$target"
                 { runCatching { if (!Links.open(activity, url)) toast(activity, activity.getString(R.string.adlock_no_app)) } }
             }
-            // An override from the bot wins, then the per-action emoji, and a repeat is replaced by
-            // the first face nobody has taken yet: the admin asked for one emoji per item, never two.
-            var asset = UiText.lottieAsset(activity, key, ICONS[key] ?: "emoji_duck.json")
-            if (asset in used) asset = (ICONS.values + "emoji_duck.json").first { it !in used }
-            used.add(asset)
+            val asset = UiText.lottieAsset(activity, key, ICONS[key] ?: "emoji_duck.json")
             val value = if (key == "themes") Theming.label(Prefs.theme) else null
             entries.add(Entry(asset, UiText.str("menu_$key", title), value, action))
         }

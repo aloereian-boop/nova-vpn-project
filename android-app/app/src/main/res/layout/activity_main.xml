@@ -22,26 +22,28 @@
         android:layout_height="match_parent"
         android:layout_marginBottom="86dp">
 
-        <LinearLayout
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
+            android:layout_height="match_parent"
             android:paddingHorizontal="14dp"
             android:paddingTop="14dp"
-            android:paddingBottom="18dp">
+            android:paddingBottom="14dp">
 
             <!-- Header. The animated sticker on the left is the menu button; the drawer opens from
                  that same edge, so the leading corner stays LTR even in the Persian locale. -->
             <LinearLayout
                 android:id="@+id/headerBlock"
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_card"
                 android:gravity="center_vertical"
                 android:layoutDirection="ltr"
                 android:orientation="horizontal"
                 android:paddingHorizontal="12dp"
-                android:paddingVertical="10dp">
+                android:paddingVertical="10dp"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent">
 
                 <FrameLayout
                     android:layout_width="46dp"
@@ -104,70 +106,22 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Ad card. No "Sponsored" ribbon: the admin asked for it out. -->
-            <LinearLayout
-                android:id="@+id/adTopContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_ad_card"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="@drawable/ripple_white"
-                android:orientation="vertical"
-                android:padding="13dp"
-                android:visibility="gone">
-
-                <TextView
-                    android:id="@+id/adTopTitle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:textColor="?attr/appText"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <ImageView
-                    android:id="@+id/adTopImage"
-                    android:layout_width="match_parent"
-                    android:layout_height="112dp"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_image_placeholder"
-                    android:contentDescription="@string/ad"
-                    android:scaleType="centerCrop"
-                    android:visibility="gone" />
-
-                <TextView
-                    android:id="@+id/adTopBody"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:ellipsize="end"
-                    android:maxLines="3"
-                    android:textColor="?attr/appTextMuted"
-                    android:textSize="12sp" />
-
-                <FrameLayout
-                    android:id="@+id/admobTopFrame"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:visibility="gone" />
-            </LinearLayout>
-
             <!-- Connect panel -->
             <LinearLayout
                 android:id="@+id/cardConnect"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
                 android:layout_marginTop="12dp"
                 android:background="@drawable/bg_card"
-                android:gravity="center_horizontal"
+                android:gravity="center"
                 android:orientation="vertical"
                 android:paddingHorizontal="16dp"
                 android:paddingTop="18dp"
-                android:paddingBottom="14dp">
+                android:paddingBottom="14dp"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/headerBlock">
 
                 <LinearLayout
                     android:layout_width="wrap_content"
@@ -304,81 +258,155 @@
                         android:textColor="?attr/appTextMuted"
                         android:textSize="13sp" />
                 </LinearLayout>
-            </LinearLayout>
-
-            <!-- The usage card lives on the server screen; the home screen only connects. -->
-
-            <!-- Server picker. A won/earned private inbound overrides the list and says so here. -->
-            <LinearLayout
-                android:id="@+id/cardServer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_nav_pill"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="@drawable/ripple_white"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="14dp">
-
-                <ImageView
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
-                    android:contentDescription="@string/select_server"
-                    android:src="@drawable/ic_globe"
-                    app:tint="?attr/appPrimary" />
 
                 <LinearLayout
-                    android:layout_width="0dp"
+                    android:id="@+id/cardServer"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_nav_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:foreground="@drawable/ripple_white"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="14dp">
+
+                    <ImageView
+                        android:layout_width="26dp"
+                        android:layout_height="26dp"
+                        android:contentDescription="@string/select_server"
+                        android:src="@drawable/ic_globe"
+                        app:tint="?attr/appPrimary" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/select_server"
+                            android:textColor="?attr/appTextMuted"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/tvSelectedServer"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="@string/no_server"
+                            android:textColor="?attr/appText"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvServerTag"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/bg_pill_accent"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="4dp"
+                        android:textColor="?attr/appAccent"
+                        android:textSize="10sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/select_server"
-                        android:textColor="?attr/appTextMuted"
-                        android:textSize="11sp" />
-
-                    <TextView
-                        android:id="@+id/tvSelectedServer"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:text="@string/no_server"
-                        android:textColor="?attr/appText"
-                        android:textSize="15sp"
+                        android:text="›"
+                        android:textColor="?attr/appAccent"
+                        android:textSize="24sp"
                         android:textStyle="bold" />
                 </LinearLayout>
+            </LinearLayout>
+
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+        <FrameLayout
+            android:id="@+id/adTopContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:layout_marginHorizontal="14dp"
+            android:layout_marginTop="86dp"
+            android:background="@drawable/bg_ad_card"
+            android:clickable="true"
+            android:elevation="10dp"
+            android:focusable="true"
+            android:foreground="@drawable/ripple_white"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="13dp">
 
                 <TextView
-                    android:id="@+id/tvServerTag"
-                    android:layout_width="wrap_content"
+                    android:id="@+id/adTopTitle"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_pill_accent"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="4dp"
-                    android:textColor="?attr/appAccent"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:paddingEnd="38dp"
+                    android:textColor="?attr/appText"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <ImageView
+                    android:id="@+id/adTopImage"
+                    android:layout_width="match_parent"
+                    android:layout_height="112dp"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_image_placeholder"
+                    android:contentDescription="@string/ad"
+                    android:scaleType="centerCrop"
                     android:visibility="gone" />
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:id="@+id/adTopBody"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="›"
-                    android:textColor="?attr/appAccent"
-                    android:textSize="24sp"
-                    android:textStyle="bold" />
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="3"
+                    android:textColor="?attr/appTextMuted"
+                    android:textSize="12sp" />
+
+                <FrameLayout
+                    android:id="@+id/admobTopFrame"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:visibility="gone" />
             </LinearLayout>
 
-        </LinearLayout>
+            <TextView
+                android:id="@+id/adTopClose"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_gravity="top|end"
+                android:layout_margin="8dp"
+                android:background="@drawable/bg_icon_button"
+                android:clickable="true"
+                android:contentDescription="@string/close_ok"
+                android:elevation="12dp"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="×"
+                android:textColor="?attr/appText"
+                android:textSize="23sp"
+                android:textStyle="bold" />
+        </FrameLayout>
     </FrameLayout>
 
 

@@ -65,17 +65,12 @@ object WheelSheet {
 
         fun start() {
             sheet.setContentView(b.root)
-            // Fit the disc to the phone: 320dp on a big screen, narrower on a small one, plus the
-            // strip of space WheelView reserves above the disc for the pointer.
             runCatching {
                 val dm = activity.resources.displayMetrics
-                val side = minOf((320 * dm.density).toInt(), dm.widthPixels - (56 * dm.density).toInt())
-                b.wheel.layoutParams = b.wheel.layoutParams.apply {
-                    width = side
-                    height = side + (24 * dm.density).toInt()
-                }
+                val side = minOf((330 * dm.density).toInt(), dm.widthPixels - (40 * dm.density).toInt())
                 b.wheelFrame.layoutParams = b.wheelFrame.layoutParams.apply {
-                    height = side + (32 * dm.density).toInt()
+                    width = side
+                    height = side
                 }
             }
             // Let our own rounded, stroked layout be the sheet background - no white default panel.
@@ -97,6 +92,12 @@ object WheelSheet {
 
             b.btnClose.setOnClickListener { runCatching { sheet.dismiss() } }
             b.hub.setOnClickListener { onHubTapped() }
+            if (UiText.isOverride(activity, "wheel")) {
+                b.wheelSticker.visibility = View.VISIBLE
+                Stickers.set(b.wheelSticker, UiText.lottieAsset(activity, "wheel", "emoji_wheel.json"))
+                b.wheelSticker.loop(true)
+                b.wheelSticker.playAnimation()
+            }
             sheet.setOnDismissListener { deliver() }
 
             runCatching { sheet.show() }
@@ -116,7 +117,7 @@ object WheelSheet {
                     state = st
                     if (st == null) {
                         showError(activity.getString(R.string.n138_wheel_net_error))
-                        b.tvHub.text = "🎁"
+                        b.tvHub.text = "—"
                         return@ui
                     }
                     render(st)
@@ -128,7 +129,7 @@ object WheelSheet {
             val segs = st.segments.orEmpty()
             if (!st.enabled || segs.isEmpty()) {
                 b.tvSub.text = activity.getString(R.string.n138_wheel_off)
-                b.tvHub.text = "🎁"
+                b.tvHub.text = "—"
                 slots = emptyList()
                 b.wheel.setSlices(emptyList())
                 paintWheelColors()
@@ -152,7 +153,7 @@ object WheelSheet {
                 )
             }
             if (st.available) {
-                b.tvHub.text = "🎁 " + UiText.str("wheel_spin", activity.getString(R.string.n138_wheel_spin))
+                b.tvHub.text = UiText.str("wheel_spin", activity.getString(R.string.n138_wheel_spin))
             } else {
                 b.tvHub.text = UiText.str(
                     "wheel_wait",
@@ -214,7 +215,7 @@ object WheelSheet {
                     } else {
                         busy = false
                         showError(activity.getString(R.string.n138_wheel_net_error))
-                        b.tvHub.text = "🎁 " + activity.getString(R.string.n138_wheel_spin)
+                        b.tvHub.text = activity.getString(R.string.n138_wheel_spin)
                     }
                 }
             }
@@ -225,10 +226,18 @@ object WheelSheet {
             spun = true
             won = p
             b.tvPrizeEmoji.text = if (p.emoji.isNullOrEmpty()) "🎁" else p.emoji
+            val customPrize = UiText.isOverride(activity, "prize")
+            b.tvPrizeEmoji.visibility = if (customPrize) View.GONE else View.VISIBLE
+            b.prizeSticker.visibility = if (customPrize) View.VISIBLE else View.GONE
+            if (customPrize) {
+                Stickers.set(b.prizeSticker, UiText.lottieAsset(activity, "prize", "emoji_gift.json"))
+                b.prizeSticker.loop(true)
+                b.prizeSticker.playAnimation()
+            }
             b.tvPrizeLabel.text = if (p.label.isNullOrEmpty()) "🎁" else p.label
             b.tvPrizeNote.text = noteFor(p, activity)
             b.stripPrize.visibility = View.VISIBLE
-            b.tvHub.text = "🎁"
+            b.tvHub.text = ""
             b.tvSub.text = activity.getString(R.string.n138_wheel_retry)
         }
 

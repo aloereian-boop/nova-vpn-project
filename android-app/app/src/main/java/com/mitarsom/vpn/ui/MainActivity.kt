@@ -115,6 +115,13 @@ class MainActivity : AppCompatActivity() {
         b.barVolume.setOnClickListener { spinWheel() }
         b.barChannel.setOnClickListener { openTelegramUrl(Prefs.channelUrl) }
         b.barAd.setOnClickListener { watchAd() }
+        b.adTopClose.setOnClickListener {
+            dismissedAdId = visibleAdId
+            b.adTopContainer.visibility = View.GONE
+            runCatching { bannerView?.destroy() }
+            bannerView = null
+            b.admobTopFrame.removeAllViews()
+        }
 
         registerReceiverSafely()
         noticeUrlFromIntent()
@@ -217,17 +224,22 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             UiText.reload(applicationContext) {
-                if (Prefs.theme != appliedTheme) {
-                    recreate()
-                    return@reload
-                }
-                applyCopy()
-                renderState()
-                refreshServerLabel()
                 toast(R.string.reload_done)
-                reloading = false
+                restartApp()
             }
         }
+    }
+
+    private fun restartApp() {
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+        if (launch == null) {
+            recreate()
+            return
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        runCatching { startActivity(launch) }
+            .onSuccess { finishAffinity() }
+            .onFailure { recreate() }
     }
 
     /** Full-screen ad from the bottom bar: it pays volume, and the bot decides how much. */
@@ -441,6 +453,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var lastAdFetchAt = 0L
+    private var visibleAdId = 0
+    private var dismissedAdId = -1
 
     /**
      * Notification-placement ad. Delivered on a worker thread; a phone that will not show
@@ -457,6 +471,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderAd(ad: com.mitarsom.vpn.data.AdItem) {
+        if (ad.id == dismissedAdId) return
+        visibleAdId = ad.id
         b.adTopContainer.visibility = View.VISIBLE
         b.adTopContainer.setOnClickListener { openAd(ad) }
         if (ad.type.equals("google", ignoreCase = true)) {

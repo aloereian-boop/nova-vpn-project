@@ -379,7 +379,7 @@ async def sticker_file(request):
     except OSError:
         return err("not found", 404)
     return web.Response(body=data, content_type="application/json",
-                        headers={"Cache-Control": "public, max-age=3600"})
+                        headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
 # --- Prize wheel ---

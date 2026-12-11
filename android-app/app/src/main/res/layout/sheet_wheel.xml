@@ -1,10 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  Prize wheel bottom sheet. Flat matte surface, 1dp strokes, no glass.
-  The whole column scrolls, so on a short screen the close button is still reachable.
-  The disc's pixel size is set from the screen width in WheelSheet; the 300dp here is only a default.
-  ViewBinding: com.mitarsom.vpn.databinding.SheetWheelBinding
--->
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -16,74 +10,92 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="center_horizontal"
         android:orientation="vertical"
         android:paddingStart="20dp"
         android:paddingTop="10dp"
         android:paddingEnd="20dp"
-        android:paddingBottom="18dp">
+        android:paddingBottom="20dp">
 
         <View
             android:layout_width="44dp"
             android:layout_height="5dp"
-            android:layout_gravity="center_horizontal"
             android:background="@drawable/n138_handle" />
 
         <TextView
             android:id="@+id/tvTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="12dp"
             android:gravity="center"
             android:text="@string/n138_wheel_title"
             android:textColor="?attr/appText"
-            android:textSize="18sp"
+            android:textSize="20sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tvSub"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="5dp"
             android:gravity="center"
+            android:maxLines="2"
             android:text="@string/n138_wheel_subtitle"
             android:textColor="?attr/appTextMuted"
             android:textSize="12sp" />
 
         <FrameLayout
             android:id="@+id/wheelFrame"
-            android:layout_width="match_parent"
-            android:layout_height="332dp"
-            android:layout_marginTop="8dp">
+            android:layout_width="312dp"
+            android:layout_height="312dp"
+            android:layout_marginTop="12dp">
 
             <com.mitarsom.vpn.ui.WheelView
                 android:id="@+id/wheel"
-                android:layout_width="300dp"
-                android:layout_height="324dp"
-                android:layout_gravity="center" />
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@string/n138_wheel_title" />
 
             <FrameLayout
                 android:id="@+id/hub"
-                android:layout_width="100dp"
-                android:layout_height="100dp"
+                android:layout_width="104dp"
+                android:layout_height="104dp"
                 android:layout_gravity="center"
                 android:background="@drawable/n138_hub"
                 android:clickable="true"
+                android:contentDescription="@string/n138_wheel_spin"
+                android:elevation="6dp"
                 android:focusable="true"
                 android:foreground="@drawable/ripple_white">
 
-                <TextView
-                    android:id="@+id/tvHub"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:autoSizeMaxTextSize="14sp"
-                    android:autoSizeMinTextSize="9sp"
-                    android:autoSizeTextType="uniform"
                     android:gravity="center"
-                    android:maxLines="4"
-                    android:padding="12dp"
-                    android:text="@string/n138_wheel_fetching"
-                    android:textColor="?attr/appText"
-                    android:textStyle="bold" />
+                    android:orientation="vertical"
+                    android:padding="8dp">
+
+                    <com.airbnb.lottie.LottieAnimationView
+                        android:id="@+id/wheelSticker"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:scaleType="centerInside"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/tvHub"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:autoSizeMaxTextSize="14sp"
+                        android:autoSizeMinTextSize="9sp"
+                        android:autoSizeTextType="uniform"
+                        android:gravity="center"
+                        android:maxLines="4"
+                        android:text="@string/n138_wheel_fetching"
+                        android:textColor="?attr/appText"
+                        android:textStyle="bold" />
+                </LinearLayout>
             </FrameLayout>
         </FrameLayout>
 
@@ -91,7 +103,7 @@
             android:id="@+id/tvLast"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="8dp"
             android:gravity="center"
             android:textColor="?attr/appAccent"
             android:textSize="13sp"
@@ -101,7 +113,7 @@
             android:id="@+id/tvError"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="8dp"
             android:gravity="center"
             android:textColor="?attr/appDanger"
             android:textSize="12sp"
@@ -111,19 +123,26 @@
             android:id="@+id/stripPrize"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="12dp"
             android:background="@drawable/n138_strip"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="14dp"
-            android:visibility="invisible">
+            android:visibility="gone">
+
+            <com.airbnb.lottie.LottieAnimationView
+                android:id="@+id/prizeSticker"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:scaleType="centerInside"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/tvPrizeEmoji"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:textColor="?attr/appText"
-                android:textSize="26sp" />
+                android:textSize="28sp" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -144,7 +163,7 @@
                     android:id="@+id/tvPrizeNote"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
+                    android:layout_marginTop="3dp"
                     android:textColor="?attr/appTextMuted"
                     android:textSize="12sp" />
             </LinearLayout>

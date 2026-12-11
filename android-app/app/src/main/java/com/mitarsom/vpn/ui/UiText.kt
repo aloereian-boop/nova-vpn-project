@@ -148,9 +148,9 @@ object UiText {
         handleUiPayload(app, data)
     }
 
-    /** Kept tiny on purpose: parse, cache in memory, persist, then refresh changed stickers. */
     private fun handleUiPayload(app: Context, data: JsonObject) {
-        val ed = app.getSharedPreferences(SP_NAME, Context.MODE_PRIVATE).edit()
+        val prefs = sp(app)
+        val ed = prefs.edit()
         val sMap = HashMap<String, String>()
         (data.get("strings") as? JsonObject)?.entrySet()?.forEach { e ->
             val v = e.value
@@ -168,17 +168,21 @@ object UiText {
         ed.putString("strings", gson.toJson(sMap))
         ed.putString("stickers", gson.toJson(stMap))
         ed.putString("ts", ts)
+        prefs.all.keys.filter { it.startsWith("st_at_") && it.removePrefix("st_at_") !in stMap }
+            .forEach { ed.remove(it) }
         ed.apply()
         stringsCache = sMap
         stickerCache = stMap
-        // re-download only the stickers whose updated_at moved
+
+        val dir = File(app.cacheDir, STICKER_DIR)
+        dir.listFiles()?.filter { it.extension == "json" && it.nameWithoutExtension !in stMap }
+            ?.forEach { it.delete() }
         for ((slot, spec) in stMap) {
-            val seen = app.getSharedPreferences(SP_NAME, Context.MODE_PRIVATE)
-                .getString("st_at_$slot", "") ?: ""
-            if (seen != spec.updatedAt) {
+            val seen = prefs.getString("st_at_$slot", "") ?: ""
+            val cached = stickerFile(app, slot)
+            if (seen != spec.updatedAt || cached?.isFile != true) {
                 if (downloadSticker(app, slot, spec)) {
-                    app.getSharedPreferences(SP_NAME, Context.MODE_PRIVATE).edit()
-                        .putString("st_at_$slot", spec.updatedAt ?: "").apply()
+                    prefs.edit().putString("st_at_$slot", spec.updatedAt ?: "").apply()
                 }
             }
         }
@@ -188,20 +192,29 @@ object UiText {
         val safeSlot = slot.replace(Regex("[^A-Za-z0-9_]"), "_")
         if (safeSlot.isEmpty()) return false
         val raw = spec.url ?: return false
-        val urls = if (raw.startsWith("http")) listOf(raw)
-        else bases(app).map { it + (if (raw.startsWith("/")) raw else "/$raw") }
+        val version = spec.updatedAt?.takeIf { it.isNotBlank() }
+            ?.let { java.net.URLEncoder.encode(it, "UTF-8") }
+        val stamped = if (version == null) raw else raw + (if ('?' in raw) "&" else "?") + "v=" + version
+        val urls = if (stamped.startsWith("http")) listOf(stamped)
+        else bases(app).map { it + (if (stamped.startsWith("/")) stamped else "/$stamped") }
         for (full in urls) {
             val ok = runCatching {
                 val req = Request.Builder().url(full).get().build()
                 http.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@use false
                     val body = resp.body?.string() ?: return@use false
-                    val trimmed = body.trimStart()
-                    if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return@use false
+                    val parsed = runCatching { gson.fromJson(body, JsonObject::class.java) }.getOrNull()
+                        ?: return@use false
+                    if (!parsed.has("layers") && !parsed.has("v")) return@use false
                     val dir = File(app.cacheDir, STICKER_DIR)
                     if (!dir.isDirectory) dir.mkdirs()
-                    File(dir, "$safeSlot.json").writeText(body)
-                    true
+                    val target = File(dir, "$safeSlot.json")
+                    val temp = File(dir, "$safeSlot.part")
+                    temp.writeText(body)
+                    if (temp.renameTo(target)) true else {
+                        temp.delete()
+                        false
+                    }
                 }
             }.getOrDefault(false)
             if (ok) return true
@@ -223,9 +236,8 @@ object UiText {
 
     /**
      * Lottie source for a sticker [slot]: the absolute path of the cached override file when one
-     * exists and parses as JSON, otherwise the built-in asset name [fallbackAsset]. Lottie's
-     * `setAnimation(String)` accepts an absolute file path directly, so the caller can pass the
-     * result through unchanged.
+     * exists, otherwise the built-in asset name [fallbackAsset]. [Stickers.set] opens cached paths
+     * as streams because Lottie's string overload only resolves APK asset names.
      */
     fun lottieAsset(context: Context, slot: String, fallbackAsset: String): String {
         val f = stickerFile(context, slot) ?: return fallbackAsset
@@ -380,13 +392,9 @@ object UiText {
         return lottieAsset(context, "theme_$name", fallbackAsset)
     }
 
-    /**
-     * Header artwork: the active palette's own sticker, then the shared `header` slot, then the built-in
-     * emoji, so a sticker bought for one theme never shows up inside another.
-     */
     fun headerAsset(context: Context, builtIn: String): String {
-        val own = themeAsset(context, themeOf(context), "")
-        return if (own.isNotEmpty()) own else lottieAsset(context, "header", builtIn)
+        val own = lottieAsset(context, "header", "")
+        return if (own.isNotEmpty()) own else themeAsset(context, themeOf(context), builtIn)
     }
 
     /** Theme the device is showing; read straight from the pref file, like [deviceIdOf]. */

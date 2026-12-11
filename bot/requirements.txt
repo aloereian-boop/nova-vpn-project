@@ -4,3 +4,6 @@ aiosqlite==0.20.0
 python-dotenv==1.0.1
 pydantic==2.9.2
 qrcode==7.4.2
+# Sticker wizard: TGS/GIF/video/photo -> Lottie, then five color versions (stickerlib.py).
+pillow==13.0.0
+imageio-ffmpeg==0.8.2

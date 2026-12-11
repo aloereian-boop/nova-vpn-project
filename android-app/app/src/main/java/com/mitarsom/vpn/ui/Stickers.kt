@@ -3,14 +3,13 @@ package com.mitarsom.vpn.ui
 import android.content.Context
 import com.airbnb.lottie.LottieAnimationView
 import com.mitarsom.vpn.data.CrashReporter
+import java.io.File
+import java.io.FileInputStream
 
 /**
- * One place to hand a Lottie view an asset name.
- *
- * setAnimation() opens the asset path exactly as given: it appends no ".json" and looks in no
- * "animations" folder, so a name typed without its suffix silently loads nothing. Names are
- * canonicalised here and a file that is not in the APK falls back to the default sticker, and every
- * view gets a failure listener so a decode problem is recorded instead of killing the screen.
+ * One place to hand a Lottie view either a bundled asset name or an absolute cached-file path.
+ * Asset names are canonicalised, downloaded files are opened as streams, and decode failures fall
+ * back to the default sticker instead of leaving a blank view or killing the screen.
  */
 object Stickers {
 
@@ -33,9 +32,23 @@ object Stickers {
         val ctx = view.context
         var target = file(name)
         if (!target.startsWith("/") && !available(ctx).contains(target)) target = FALLBACK
-        view.setFailureListener { CrashReporter.note(ctx, "sticker $target", it) }
-        runCatching { view.setAnimation(target) }
-            .onFailure { CrashReporter.note(ctx, "sticker $target set failed", it) }
+        view.cancelAnimation()
+        view.setFailureListener { error ->
+            CrashReporter.note(ctx, "sticker $target", error)
+            if (target != FALLBACK) view.post { set(view, FALLBACK) }
+        }
+        runCatching {
+            if (target.startsWith("/")) {
+                val source = File(target)
+                val cacheKey = "${source.absolutePath}:${source.lastModified()}:${source.length()}"
+                view.setAnimation(FileInputStream(source), cacheKey)
+            } else {
+                view.setAnimation(target)
+            }
+        }.onFailure {
+            CrashReporter.note(ctx, "sticker $target set failed", it)
+            if (target != FALLBACK) set(view, FALLBACK)
+        }
     }
 
     /** Asset listing of the sticker folders, read once per process. */
