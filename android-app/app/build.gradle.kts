@@ -16,8 +16,8 @@ android {
         applicationId = "com.mitarsom.vpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 22
-        versionName = "1.3.8"
+        versionCode = 23
+        versionName = "1.3.9"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -101,6 +101,7 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.9.1")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+    implementation("androidx.drawerlayout:drawerlayout:1.2.0")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
 
     // Networking

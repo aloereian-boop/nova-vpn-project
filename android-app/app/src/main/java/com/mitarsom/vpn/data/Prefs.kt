@@ -141,6 +141,11 @@ object Prefs {
         get() = sp.getBoolean("top_banner_enabled", true)
         set(v) = sp.edit().putBoolean("top_banner_enabled", v).apply()
 
+    /** The bottom-bar «تماشای تبلیغ» button; off hides the button, not just the reward. */
+    var connectAdEnabled: Boolean
+        get() = sp.getBoolean("connect_ad_enabled", true)
+        set(v) = sp.edit().putBoolean("connect_ad_enabled", v).apply()
+
     /** Highest notification-ad id this phone has actually shown as a notification. */
     var seenAdNotifId: Int
         get() = sp.getInt("ad_notif_id", 0)

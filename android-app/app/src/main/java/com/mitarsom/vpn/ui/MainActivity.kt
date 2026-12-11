@@ -10,11 +10,13 @@ import android.content.IntentFilter
 import android.graphics.Color
 import android.net.VpnService
 import android.os.Bundle
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.widget.Toast
+import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -51,6 +53,7 @@ class MainActivity : AppCompatActivity() {
 
     private var dashRotation: ObjectAnimator? = null
     private var appliedSticker = ""
+    private lateinit var menuActions: AppMenu.Actions
 
     private val serverPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refreshServerLabel() }
     private val connectPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -96,6 +99,7 @@ class MainActivity : AppCompatActivity() {
         if (Prefs.apiBaseUrl.isBlank()) Prefs.apiBaseUrl = com.mitarsom.vpn.BuildConfig.API_BASE_URL
 
         Theming.paintBars(this)
+        setupDrawer()
         renderState()
         applyCopy()
         b.btnConnect.setOnClickListener { onConnectTapped() }
@@ -153,7 +157,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openMenu() {
-        AppMenu.show(this, AppMenu.Actions(
+        AppMenu.bind(this, b.menuPanel, menuActions) { b.drawerLayout.closeDrawer(Gravity.LEFT) }
+        b.drawerLayout.openDrawer(Gravity.LEFT)
+    }
+
+    /** A standard Android drawer: slides over a dimmed scrim, answers the left-edge swipe and the
+     *  back button, three quarters of the screen wide and as tall as the window. */
+    private fun setupDrawer() {
+        menuActions = AppMenu.Actions(
             servers = { serverPicker.launch(Intent(this, ServersActivity::class.java)) },
             themes = { ThemePicker.show(this) },
             usage = { showUsage() },
@@ -162,7 +173,19 @@ class MainActivity : AppCompatActivity() {
             wheel = { spinWheel() },
             test = { SpeedTestSheet.show(this) },
             exit = { finish() }
-        ))
+        )
+        b.menuPanel.root.layoutParams = b.menuPanel.root.layoutParams.apply {
+            width = (resources.displayMetrics.widthPixels * 0.75f).toInt()
+        }
+        b.drawerLayout.setScrimColor(0xA6000000.toInt())
+        b.drawerLayout.drawerElevation = 12f * resources.displayMetrics.density
+        onBackPressedDispatcher.addCallback(this) {
+            if (b.drawerLayout.isDrawerOpen(Gravity.LEFT)) b.drawerLayout.closeDrawer(Gravity.LEFT)
+            else {
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+            }
+        }
     }
 
     private fun spinWheel() {
@@ -214,6 +237,9 @@ class MainActivity : AppCompatActivity() {
         barIcon(b.barVolumeIcon, "volume", "emoji_wheel.json")
         barIcon(b.barChannelIcon, "channel", "emoji_club.json")
         barIcon(b.barAdIcon, "ad", "emoji_coin.json")
+        // The bot's «دکمه تماشای تبلیغ» switch hides the button itself, not only the reward.
+        b.barAd.visibility = if (Prefs.adEnabled && Prefs.connectAdEnabled) View.VISIBLE else View.GONE
+        AppMenu.bind(this, b.menuPanel, menuActions) { b.drawerLayout.closeDrawer(Gravity.LEFT) }
         Stickers.set(b.stickerHeader, UiText.headerAsset(this, Theming.headerSticker(Prefs.theme)))
         b.stickerHeader.loop(true)
         b.stickerHeader.playAnimation()

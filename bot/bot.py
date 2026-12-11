@@ -12,7 +12,9 @@ load_dotenv()
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import CommandStart, Command
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import (Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton,
+                           BufferedInputFile)
+from aiogram.exceptions import TelegramAPIError
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiohttp import web
@@ -38,6 +40,7 @@ from db import (
     wipe_users_keep_latest, sticker_dir,)
 from api import create_api_app, set_bot, channel_handle
 import panel
+import stickerlib as sl
 from fsm_store import SqliteStorage
 
 logging.basicConfig(level=logging.INFO)
@@ -369,6 +372,7 @@ async def srv_flag(msg: Message, state: FSMContext):
 # --- Ads ---
 def ads_menu():
     kb = [
+        [InlineKeyboardButton(text="🎬 دکمه «تماشای تبلیغ» (نوار پایین اپ)", callback_data="ad:bar")],
         [InlineKeyboardButton(text="➕ افزودن تبلیغ / Add ad", callback_data="ad:add")],
         [InlineKeyboardButton(text="📋 لیست تبلیغات / List ads", callback_data="ad:list")],
         [InlineKeyboardButton(text="📊 آمار تبلیغات / Ad stats", callback_data="ad:stats")],
@@ -404,8 +408,9 @@ async def cb_ad_stats(cb: CallbackQuery):
     await cb.answer()
 
 @router.callback_query(F.data == "ad:list")
-async def cb_ad_list(cb: CallbackQuery):
+async def cb_ad_list(cb: CallbackQuery, state: FSMContext):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    await state.update_data(ad_view="all")
     ads = list_ads_with_stats()
     if not ads:
         await cb.message.edit_text("هیچ تبلیغی ثبت نشده / No ads.", reply_markup=ads_menu())
@@ -425,7 +430,7 @@ async def cb_ad_list(cb: CallbackQuery):
     await cb.answer()
 
 @router.callback_query(F.data.startswith("ad:toggle:"))
-async def cb_ad_toggle(cb: CallbackQuery):
+async def cb_ad_toggle(cb: CallbackQuery, state: FSMContext):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
     aid = int(cb.data.split(":")[2])
     ads = [a for a in list_ads() if a["id"] == aid]
@@ -433,20 +438,93 @@ async def cb_ad_toggle(cb: CallbackQuery):
     a = ads[0]
     upsert_ad(a["type"], a["placement"], 0 if a["enabled"] else 1, a["title"], a["body"], a["image_url"], a["click_url"], a["admob_app_id"], a["admob_unit_id"], ad_id=aid)
     await cb.answer("Updated")
-    await cb_ad_list(cb)
+    if (await state.get_data()).get("ad_view") == "bar":
+        return await render_ad_bar(cb)
+    await cb_ad_list(cb, state)
 
 @router.callback_query(F.data.startswith("ad:del:"))
-async def cb_ad_del(cb: CallbackQuery):
+async def cb_ad_del(cb: CallbackQuery, state: FSMContext):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
     aid = int(cb.data.split(":")[2])
     delete_ad(aid)
     await cb.answer("Deleted")
-    await cb_ad_list(cb)
+    if (await state.get_data()).get("ad_view") == "bar":
+        return await render_ad_bar(cb)
+    await cb_ad_list(cb, state)
+
+@router.callback_query(F.data == "ad:bar")
+async def cb_ad_bar(cb: CallbackQuery, state: FSMContext):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    await state.update_data(ad_view="bar")
+    await render_ad_bar(cb)
+    await cb.answer()
+
+
+async def render_ad_bar(cb: CallbackQuery):
+    """The bottom-bar «تماشای تبلیغ» button: its switch, its reward and only its own campaigns."""
+    on = get_setting("ad_enabled", "1") == "1" and get_setting("connect_ad_enabled", "1") == "1"
+    rows = [a for a in list_ads_with_stats() if a["placement"] == "connect_full"]
+    text = ("🎬 <b>دکمه «تماشای تبلیغ»</b>\n"
+            "دکمهٔ نوار پایین صفحهٔ اصلی اپ؛ کاربر یک تبلیغ فول‌اسکرین می‌بیند و حجم جایزه می‌گیرد.\n\n"
+            f"وضعیت دکمه: {'✅ روشن' if on else '❌ خاموش — در اپ پنهان است'}\n"
+            f"🏆 جایزه هر تماشا: <b>{get_setting('ad_reward_gb', '1')} GB</b>\n"
+            f"🚦 سقف روزانه: {get_setting('ad_reward_daily_cap', '3')} جایزه برای هر گوشی\n"
+            f"⏳ حداقل تماشا: {get_setting('ad_reward_min_ms', '12000')} میلی‌ثانیه\n\n")
+    kb = [[InlineKeyboardButton(text="🔴 خاموش کردن دکمه" if on else "🟢 روشن کردن دکمه",
+                                callback_data="ad:bar:onoff")],
+          [InlineKeyboardButton(text="➕ ثبت تبلیغ برای همین دکمه", callback_data="ad:bar:add")],
+          [InlineKeyboardButton(text="🏆 تغییر جایزه هر تماشا", callback_data="set:cfg:wheel:ad_reward_gb")]]
+    if rows:
+        text += "📋 تبلیغ‌های این دکمه:\n"
+        for a in rows[:15]:
+            mark = "✅" if a["enabled"] else "❌"
+            text += (f"{mark} <b>#{a['id']}</b> [{a['type']}] {(a['title'] or '-')[:24]}\n"
+                     f"   👁 {a['impressions']} نمایش · 👆 {a['clicks']} کلیک\n")
+            kb.append([
+                InlineKeyboardButton(text=f"{'🔴' if a['enabled'] else '🟢'} #{a['id']}",
+                                     callback_data=f"ad:toggle:{a['id']}"),
+                InlineKeyboardButton(text=f"🗑 #{a['id']}", callback_data=f"ad:del:{a['id']}"),
+            ])
+    else:
+        text += "هنوز تبلیغی برای این دکمه ثبت نشده؛ با «➕ ثبت تبلیغ» یکی بسازید (جایگاه خودکار connect_full است).\n"
+    kb.append([InlineKeyboardButton(text="⬅️ بازگشت", callback_data="m:ads")])
+    await cb.message.edit_text(text[:3900], reply_markup=InlineKeyboardMarkup(inline_keyboard=kb),
+                               parse_mode="HTML")
+
+
+@router.callback_query(F.data == "ad:bar:onoff")
+async def cb_ad_bar_onoff(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    on = get_setting("ad_enabled", "1") == "1" and get_setting("connect_ad_enabled", "1") == "1"
+    if on:
+        set_setting("connect_ad_enabled", "0")
+    else:
+        set_setting("ad_enabled", "1")
+        set_setting("connect_ad_enabled", "1")
+    await render_ad_bar(cb)
+    await cb.answer("ذخیره شد؛ با همگام‌سازی بعدی اپ اعمال می‌شود")
+
+
+@router.callback_query(F.data == "ad:bar:add")
+async def cb_ad_bar_add(cb: CallbackQuery, state: FSMContext):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    await state.set_state(AddAd.type)
+    await state.update_data(preset_placement="connect_full")
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✋ تبلیغ خودم (عکس/متن/لینک تلگرام)", callback_data="adtype:manual")],
+        [InlineKeyboardButton(text="🧩 Google AdMob", callback_data="adtype:google")],
+        [InlineKeyboardButton(text="⬅️ بازگشت", callback_data="ad:bar")],
+    ])
+    await cb.message.edit_text("➕ تبلیغ برای دکمهٔ «تماشای تبلیغ»\nجایگاه: connect_full (خودکار)\nنوع تبلیغ؟",
+                               reply_markup=kb)
+    await cb.answer()
+
 
 @router.callback_query(F.data == "ad:add")
 async def cb_ad_add(cb: CallbackQuery, state: FSMContext):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
     await state.set_state(AddAd.type)
+    await state.update_data(preset_placement="")
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🧩 Google AdMob", callback_data="adtype:google")],
         [InlineKeyboardButton(text="✋ تبلیغ دستی (Telegram/Manual)", callback_data="adtype:manual")],
@@ -461,6 +539,17 @@ async def ad_type(cb: CallbackQuery, state: FSMContext):
     if not admin_only(cb.from_user.id): return
     t = cb.data.split(":",1)[1]
     await state.update_data(type=t)
+    data = await state.get_data()
+    preset = data.get("preset_placement") or ""
+    if preset:
+        await state.update_data(placement=preset)
+        if t == "google":
+            await state.set_state(AddAd.admob_app_id)
+            await cb.message.edit_text("AdMob App ID را بفرستید (یا '-' اگر نمی‌خواهید):")
+        else:
+            await state.set_state(AddAd.title)
+            await cb.message.edit_text("عنوان تبلیغ / Ad title:")
+        return await cb.answer()
     await state.set_state(AddAd.placement)
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="بالای صفحه / Top banner", callback_data="adpl:top")],
@@ -939,10 +1028,13 @@ CATEGORIES = {
     "stickers": {
         "label": "😊 ایموجی و استیکر / Stickers",
         "header": ("😊 <b>ایموجی و استیکر اپ</b>\n"
-                   "روی خانه‌ای بزنید، بعد یک <b>استیکر متحرک تلگرام (TGS)</b> یا "
-                   "<b>ایموجی پرمیوم</b> بفرستید؛ ربات آن را به Lottie تبدیل می‌کند و زنده در اپ جایگزین می‌شود — "
-                   "بدون ساخت APK جدید. هر خانه فقط یک استیکر دارد، پس دو جای برنامه یکی نمی‌شوند."),
+                   "روی خانه‌ای بزنید، بعد <b>استیکر متحرک تلگرام، گیف، ویدیو، عکس یا فایل tgs/json</b> "
+                   "بفرستید؛ ربات خودش آن را به Lottie تبدیل می‌کند، <b>پنج نسخه با رنگ تم</b> می‌سازد و "
+                   "شما یکی را انتخاب می‌کنید — بدون ساخت APK جدید. "
+                   "از <b>🎨 استیکر اختصاصی هر تم</b> می‌توانید برای هر پوسته استیکر جدا بگذارید."),
         "items": [
+            ("btn", "stk:pertheme", "🎨 استیکر اختصاصی هر تم",
+             "برای هر پوسته یک استیکر؛ پنج نسخه با رنگ همان تم ساخته می‌شود و انتخابی شما ذخیره می‌شود."),
             ("btn", "stk:header", "🖼 هدر برنامه", "ایموجی کنار نام آینده VPN."),
             ("btn", "stk:power_on", "🟢 دکمه وصل", "استیکر وسط دایره وقتی وصل هستید."),
             ("btn", "stk:power_off", "🔴 دکمه قطع", "استیکر وسط دایره وقتی قطع هستید."),
@@ -1941,6 +2033,101 @@ def _lottie_from_blob(raw):
         raise ValueError("json is not a lottie animation")
     return lottie
 
+
+# theme -> (accent, secondary), copied from values/palette.xml so a sticker the bot paints matches the
+# exact colors of the screen it will sit on.
+THEME_ACCENT = {
+    "aurora": ("#4DD6FF", "#2F7BFF"), "sunset": ("#FFD08A", "#FF7A45"),
+    "mint": ("#7DF0C4", "#21C08B"), "grape": ("#C4A6FF", "#8B5CF6"),
+    "ember": ("#FFB27A", "#FF5A3C"), "slate": ("#707684", "#5B5F6B"),
+    "orchid": ("#E062BF", "#DB4AB7"), "ruby": ("#FF493C", "#FF2C1E"),
+    "amber": ("#FFA73C", "#FF981E"), "lemon": ("#FFEA00", "#FFD800"),
+    "emerald": ("#28EA9D", "#15D889"), "azure": ("#6083FF", "#4871FF"),
+    "violet": ("#A281FA", "#926EF9"),
+}
+# A per-theme sticker is stored under exactly the key the app reads (UiText/ThemePicker: theme_<name>).
+THEME_KEYS = {"theme_" + name for name, _ in THEMES}
+
+
+def sticker_key_ok(key):
+    return bool(key) and bool(SLOT_RE.match(key)) and (key in STICKER_SLOTS or key in THEME_KEYS)
+
+
+def theme_of_key(key):
+    return key[6:] if (key or "").startswith("theme_") else ""
+
+
+async def _media_bytes(msg, bot):
+    """(bytes, file name) for whatever the admin sent: sticker, GIF, video, photo or an uploaded file."""
+    if msg.sticker:
+        st = msg.sticker
+        fid = st.file_id
+        fmt = (getattr(st, "format", "") or "").lower()
+        if st.is_video or fmt == "video":
+            name = "sticker.webm"
+        elif getattr(st, "type", "") == "custom_emoji":
+            name = "emoji.tgs"
+        elif st.is_animated or fmt == "animated":
+            name = "sticker.tgs"
+        else:
+            name = "sticker.webp"
+    elif msg.animation:
+        fid, name = msg.animation.file_id, (msg.animation.file_name or "anim.mp4")
+    elif msg.video:
+        fid, name = msg.video.file_id, (msg.video.file_name or "video.mp4")
+    elif msg.document:
+        fid, name = msg.document.file_id, (msg.document.file_name or "file.bin")
+    elif msg.photo:
+        fid, name = msg.photo[-1].file_id, "photo.jpg"
+    else:
+        raise ValueError("نه استیکر بود، نه فایل")
+    holder = msg.sticker or msg.animation or msg.video or msg.document or (msg.photo[-1] if msg.photo else None)
+    if holder is not None and (getattr(holder, "file_size", 0) or 0) > 5 * 1024 * 1024:
+        raise ValueError("فایل بیشتر از ۵ مگابایت است؛ تلگرام دانلودش را به ربات اجازه نمی‌دهد.")
+    tmp = os.path.join(sticker_dir(), "_incoming.tmp")
+    await bot.download(fid, destination=tmp)
+    with open(tmp, "rb") as f:
+        raw = f.read()
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
+    return raw, name
+
+
+async def _ask_sticker(msg, state, key):
+    """Prompts for the artwork and parks the wizard in StickerWait.slot."""
+    await state.set_state(StickerWait.slot)
+    await state.update_data(slot=key, pending=[])
+    what = ("استیکر تم «%s»" % theme_of_key(key)) if theme_of_key(key) else ("خانهٔ «%s»" % key)
+    await msg.answer(
+        f"😊 <b>{what}</b>\n"
+        "هر کدام از اینها را بفرستید؛ خودم به Lottie تبدیل می‌کنم:\n"
+        "• استیکر متحرک تلگرام (TGS)\n"
+        "• <b>ایموجی پرمیوم</b>: همان ایموجی را به‌صورت یک پیام متنی بفرستید؛ خودم فایل TGS اش را از تلگرام می‌گیرم\n"
+        "• استیکر ویدیویی، گیف (GIF) یا وب‌ام\n"
+        "• عکس (PNG / JPG / WebP) — یک نفسِ نرم به آن می‌دهم تا زنده به نظر برسد\n"
+        "• فایل tgs / json / zip که خودتان ساخته‌اید\n\n"
+        "پس از تبدیل، پنج نسخه با رنگ همین تم می‌سازم و شما یکی را انتخاب می‌کنید.\n"
+        "برای انصراف، یک متن ساده بفرستید.",
+        reply_markup=back_menu("cfg:stickers"), parse_mode="HTML")
+
+def theme_sticker_menu():
+    """The per-theme sticker screen: one row per palette, marked with what is already custom."""
+    have = {r["slot"] for r in get_ui_stickers()}
+    lines = ["😊 <b>استیکر اختصاصی هر تم</b>",
+             "یک تم را انتخاب کنید، بعد استیکر، گیف، ویدیو، عکس یا فایل <b>Lottie/tgs</b> بفرستید. "
+             "ربات پنج نسخه با رنگ همان تم می‌سازد؛ هر چه انتخاب کنید جای استیکر قبلی آن تم را "
+             "می‌گیرد و فایل قبلی پاک می‌شود.", ""]
+    kb = []
+    for name, label in THEMES:
+        mark = "✅" if ("theme_" + name) in have else "▫️"
+        kb.append([InlineKeyboardButton(text="%s %s" % (mark, label), callback_data="stk:theme:" + name)])
+    kb.append([InlineKeyboardButton(text="🗑 حذف همهٔ استیکرهای تم‌ها", callback_data="stk:delthemes")])
+    kb.append([InlineKeyboardButton(text="⬅️ بازگشت به استیکرها", callback_data="cfg:stickers")])
+    return InlineKeyboardMarkup(inline_keyboard=kb), "\n".join(lines)[:3900]
+
+
 @router.callback_query(F.data.startswith("stk:"))
 async def cb_stk(cb: CallbackQuery, state: FSMContext):
     if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
@@ -1952,84 +2139,183 @@ async def cb_stk(cb: CallbackQuery, state: FSMContext):
         ])
         await cb.message.edit_text(f"🧹 هر {len(STICKER_SLOTS)} استیکر دست‌نویس اپ پاک شود؟", reply_markup=kb)
         return await cb.answer()
+    if raw == "pertheme":
+        kb, text = theme_sticker_menu()
+        await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        return await cb.answer()
+    if raw == "delthemes":
+        for key in sorted(THEME_KEYS):
+            delete_ui_sticker(key)
+        kb, text = theme_sticker_menu()
+        await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        return await cb.answer("حذف شد")
     if raw == "clearall:yes":
-        for slot in STICKER_SLOTS:
+        for slot in list(STICKER_SLOTS) + sorted(THEME_KEYS):
             delete_ui_sticker(slot)
         kb, text = category_menu("stickers")
         await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
         return await cb.answer("Cleared")
     if raw.startswith("del:"):
         slot = raw[4:]
-        if slot in STICKER_SLOTS:
+        if sticker_key_ok(slot):
             delete_ui_sticker(slot)
         kb, text = category_menu("stickers")
         await cb.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
         return await cb.answer("Deleted")
-    if raw in STICKER_SLOTS:
-        await state.set_state(StickerWait.slot)
-        await state.update_data(slot=raw)
-        await cb.message.edit_text(
-            f"😊 خانه «{raw}» انتخاب شد.\n"
-            "حالا یک <b>استیکر متحرک تلگرام (TGS)</b> یا <b>ایموجی پرمیوم</b> بفرستید؛ "
-            "ربات آن را به Lottie JSON تبدیل و در اپ جایگزین می‌کند.\n"
-            "برای انصراف هر متنی بفرستید.", reply_markup=back_menu("cfg:stickers"), parse_mode="HTML")
+    if raw.startswith("theme:"):
+        key = "theme_" + raw[6:]
+        if key not in THEME_KEYS:
+            return await cb.answer("چنین تمی نداریم", show_alert=True)
+        await _ask_sticker(cb.message, state, key)
+        return await cb.answer()
+    if sticker_key_ok(raw):
+        await _ask_sticker(cb.message, state, raw)
         return await cb.answer()
     await cb.answer("نامعلوم")
 
-@router.message(StickerWait.slot, F.sticker)
-async def stk_sticker(msg: Message, state: FSMContext, bot: Bot):
+@router.message(StickerWait.slot, F.sticker | F.animation | F.video | F.document | F.photo)
+async def stk_media(msg: Message, state: FSMContext, bot: Bot):
+    """Whatever format the admin owns is decoded here, then five themed versions of it are offered."""
     if not admin_only(msg.from_user.id): return
     data = await state.get_data()
-    slot = data.get("slot") or ""
-    if slot not in STICKER_SLOTS or not SLOT_RE.match(slot):
+    key = data.get("slot") or ""
+    if not sticker_key_ok(key):
         await state.clear()
-        return await msg.answer("❌ خانه نامعتبر؛ از منوی استیکرها دوباره انتخاب کنید.")
+        return await msg.answer("❌ خانه نامعتبر؛ از منوی استیکرها دوباره شروع کنید.")
+    try:
+        raw, name = await _media_bytes(msg, bot)
+    except Exception as e:
+        return await msg.answer(f"⛔️ دانلود نشد: {str(e)[:140]}")
     st = msg.sticker
-    is_custom = getattr(st, "type", "") == "custom_emoji"
-    # Telegram never tells us the file name of a sticker; the format field (or is_animated) is what
-    # marks a TGS/Lottie payload. A video/webm sticker cannot become Lottie, so it is refused here.
-    fmt = (getattr(st, "format", "") or "").lower()
-    is_tgs = fmt == "animated" or (st.is_animated and not st.is_video)
-    if st.is_video or fmt == "video" or not (is_custom or is_tgs):
-        return await msg.answer("❌ فقط استیکر انیمیشنی TGS یا ایموجی پرمیوم قابل تبدیل به Lottie است.\n"
-                                "استیکر ویدیویی/ Foto نه. دوباره بفرستید یا متنی بفرستید تا انصراف دهم.")
-    tgs_path = os.path.join(sticker_dir(), slot + ".tgs")
+    await _sticker_offer(msg, state, key, raw, name, ((st.emoji if st else "") or key)[:32])
+
+
+@router.message(StickerWait.slot,
+                F.entities.func(lambda es: bool(es) and any(getattr(e, "type", "") == "custom_emoji" for e in es)))
+async def stk_premium(msg: Message, state: FSMContext, bot: Bot):
+    """A premium emoji is NOT a sticker update: Telegram sends it as text with a custom_emoji entity,
+    which is why it used to fall into the cancel handler. Resolve the id to the real sticker and feed
+    that file (tgs / webm / webp) through the same conversion pipeline."""
+    if not admin_only(msg.from_user.id): return
+    data = await state.get_data()
+    key = data.get("slot") or ""
+    if not sticker_key_ok(key):
+        await state.clear()
+        return await msg.answer("❌ خانه نامعتبر؛ از منوی استیکرها دوباره شروع کنید.")
+    ids = [e.custom_emoji_id for e in (msg.entities or [])
+           if getattr(e, "type", "") == "custom_emoji" and getattr(e, "custom_emoji_id", None)]
+    if not ids:
+        return await msg.answer("⛔️ ایموجی پرمیومی در پیام نبود؛ دوباره بفرستید.")
+    busy = await msg.answer("⏳ ایموجی پرمیوم را از تلگرام می‌گیرم…")
     try:
-        await bot.download(st.file_id, destination=tgs_path)
+        found = await bot.get_custom_emoji_stickers(ids[:1])
+        if not found:
+            raise ValueError("telegram returned no sticker")
+        st = found[0]
+        name = "emoji.webm" if st.is_video else ("emoji.tgs" if st.is_animated else "emoji.webp")
+        tmp = os.path.join(sticker_dir(), "_incoming.tmp")
+        await bot.download(st.file_id, destination=tmp)
+        with open(tmp, "rb") as f:
+            raw = f.read()
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
     except Exception as e:
-        return await msg.answer(f"⛔️ دانلود از تلگرام ناموفق: {str(e)[:140]}")
+        return await busy.edit_text(
+            f"⛔️ تلگرام این ایموجی را نداد: {str(e)[:140]}\n"
+            "دوباره بفرستید، یا یک متن ساده برای انصراف.")
+    await busy.delete()
+    await _sticker_offer(msg, state, key, raw, name, ((st.emoji or "") or key)[:32])
+
+
+async def _sticker_offer(msg: Message, state: FSMContext, key: str, raw: bytes, name: str, emoji: str):
+    """Shared tail of the wizard: convert once, build the five themed versions, show the previews."""
+    data = await state.get_data()
+    theme = data.get("theme") or theme_of_key(key) or (get_setting("app_theme", "aurora") or "aurora")
+    accent, second = THEME_ACCENT.get(theme, THEME_ACCENT["aurora"])
+    busy = await msg.answer("⏳ دارم تبدیل می‌کنم؛ چند لحظه…")
     try:
-        with open(tgs_path, "rb") as f:
-            lottie = _lottie_from_blob(f.read())
+        lottie, kind, frames, fps = sl.convert(raw, name)
+    except sl.Unsupported as e:
+        return await busy.edit_text(f"⛔️ {e}\n\nدوباره بفرستید، یا متنی بفرستید تا انصراف دهم.")
     except Exception as e:
-        return await msg.answer(f"⛔️ این فایل Lottie نبود ({str(e)[:120]})؛ چیزی ذخیره نشد.\n"
-                                "یک استیکر TGS یا ایموجی پرمیوم واقعی بفرستید.")
-    blob = json.dumps(lottie, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    final = os.path.join(sticker_dir(), slot + ".json")
+        return await busy.edit_text(f"⛔️ تبدیل ناموفق: {str(e)[:160]}")
+    versions = sl.variants(lottie, kind, frames=frames, fps=(fps or 12.0), accent=accent,
+                           second=second, theme_label=theme_label(theme))
+    paths = sl.save_pending(key, [v[2] for v in versions], sticker_dir())
+    await state.update_data(pending=paths, kind=kind, theme=theme, emoji=(emoji or key)[:32])
+    shown = 0
+    if kind == "frames":
+        for i, (vkey, label, _lop, vf) in enumerate(versions):
+            gif = sl.gif_from_frames(vf or [], fps=(fps or 12.0))
+            if gif:
+                await msg.answer_animation(BufferedInputFile(gif, filename="%s_%d.gif" % (key, i)),
+                                           caption="%d · %s" % (i + 1, label))
+                shown += 1
+    if not shown:
+        card = sl.swatch_card(sl.swatch_rows(versions, accent, second, lottie))
+        if card:
+            await msg.answer_photo(BufferedInputFile(card, filename="palette.png"),
+                                   caption="🎨 پنج نسخه با رنگ تم «%s» — انیمیشن همان استیکر شماست،"
+                                           " فقط رنگ‌ها عوض شده‌اند." % theme_label(theme))
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="%d · %s" % (i + 1, label), callback_data="svk:%s:%d" % (key, i))]
+        for i, (_vkey, label, _lop, _vf) in enumerate(versions)
+    ] + [[InlineKeyboardButton(text="🗑 هیچ‌کدام، انصراف", callback_data="cfg:stickers")]])
+    await msg.answer("کدام نسخه ذخیره شود؟ همان گزینه‌ای که الان در اپ برای این خانه هست پاک می‌شود.",
+                     reply_markup=kb)
+
+
+@router.callback_query(F.data.startswith("svk:"))
+async def cb_stk_pick(cb: CallbackQuery, state: FSMContext):
+    """Stores the chosen version under the wizard's key and deletes the sticker that was there."""
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    parts = cb.data.split(":")
+    key, idx = (parts[1] if len(parts) > 1 else ""), (parts[2] if len(parts) > 2 else "0")
+    if not sticker_key_ok(key):
+        await state.clear()
+        return await cb.answer("خانه نامعتبر", show_alert=True)
+    data = await state.get_data()
+    paths = data.get("pending") or []
+    i = int(idx or 0)
+    if i >= len(paths) or not paths[i] or not os.path.isfile(paths[i]):
+        await state.clear()
+        return await cb.answer("پیش‌نمایش کهنه شده؛ دوباره استیکر بفرستید.", show_alert=True)
+    with open(paths[i], "rb") as f:
+        blob = f.read()
+    final = os.path.join(sticker_dir(), key + ".json")
     try:
-        # write-then-rename: a crash mid-write must never leave half a Lottie for the app to fetch
+        # write-then-rename again: the app must never fetch a half-written animation
         tmp = final + ".part"
         with open(tmp, "wb") as f:
             f.write(blob)
         os.replace(tmp, final)
     except OSError as e:
-        return await msg.answer(f"⛔️ ذخیره فایل ناموفق: {e}")
-    try:
-        os.remove(tgs_path)
-    except OSError:
-        pass
-    upsert_ui_sticker(slot, (st.emoji or slot)[:32], st.file_id, f"stickers/{slot}.json")
+        return await cb.answer("ذخیره نشد: %s" % str(e)[:120], show_alert=True)
+    for stale in (key + ".tgs", key + ".json.part"):
+        try:
+            os.remove(os.path.join(sticker_dir(), stale))
+        except OSError:
+            pass
+    sl.drop_pending(paths)
+    upsert_ui_sticker(key, (data.get("emoji") or key)[:32], "", "stickers/%s.json" % key)
     await state.clear()
-    await msg.answer(f"✅ استیکر «{slot}» تبدیل شد — {len(blob)} بایت Lottie.\n"
-                     "اپ با همگام‌سازی بعدی آن را زنده جایگزین می‌کند.",
-                     reply_markup=settings_menu("stickers"))
+    await cb.answer("ذخیره شد")
+    await cb.message.answer(
+        f"✅ استیکر «{key}» با نسخهٔ {i + 1} جایگزین شد و فایل قبلی پاک شد — {len(blob)} بایت Lottie.\n"
+        "اپ تا همگام‌سازی بعدی (حداکثر پنج دقیقه) آن را نشان می‌دهد.",
+        reply_markup=settings_menu("stickers"))
+
 
 @router.message(StickerWait.slot, F.text)
 async def stk_cancel(msg: Message, state: FSMContext):
     if not admin_only(msg.from_user.id): return
+    data = await state.get_data()
+    sl.drop_pending(data.get("pending") or [])
     await state.clear()
     kb, text = category_menu("stickers")
-    await msg.answer("🧹 انصراف گرفتم.", reply_markup=kb)
+    await msg.answer("🧹 انصراف گرفتم؛ چیزی ذخیره نشد.", reply_markup=kb)
 
 # --- Main ---
 

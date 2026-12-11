@@ -4,7 +4,6 @@ import android.app.Activity
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import com.mitarsom.vpn.BuildConfig
 import com.mitarsom.vpn.R
 import com.mitarsom.vpn.data.CrashReporter
@@ -15,9 +14,10 @@ import com.mitarsom.vpn.databinding.DialogMenuBinding
 import com.mitarsom.vpn.databinding.ItemMenuBinding
 
 /**
- * The drawer the header emoji opens. Items come from the bot's navigation setting when the admin has
- * filled it in, so a label or an order change never needs a new APK; the built-in list is the
- * fallback for a device that never registered or a bot with nothing configured.
+ * Contents of the navigation drawer that lives in activity_main (a real DrawerLayout: slide
+ * animation, dimmed scrim, left-edge swipe, back button closes it). Items come from the bot's
+ * navigation setting when the admin has filled it in, so a label or an order change never needs a
+ * new APK; the built-in list is the fallback for a device that never registered.
  */
 object AppMenu {
 
@@ -50,30 +50,39 @@ object AppMenu {
         "exit" to "emoji_duck.json"
     )
 
-    /** Absolute left on purpose: the app is RTL, so START would hang the drawer on the right edge. */
-    private fun drawerify(dialog: AlertDialog, activity: Activity) {
-        val window = dialog.window ?: return
-        window.setWindowAnimations(R.style.MenuDrawerWindow)
-        val width = (activity.resources.displayMetrics.widthPixels * 0.75f).toInt()
-        window.setLayout(width, android.view.WindowManager.LayoutParams.MATCH_PARENT)
-        window.setGravity(android.view.Gravity.LEFT or android.view.Gravity.FILL_VERTICAL)
-    }
+    /**
+     * (Re)builds the header and the rows inside the drawer. Called on every copy refresh so a text
+     * the admin just changed in the bot shows up without an app restart. [close] slides the drawer
+     * shut before the row's action runs.
+     */
+    fun bind(activity: Activity, binding: DialogMenuBinding, actions: Actions, close: () -> Unit) {
+        runCatching {
+            binding.menuVersion.text = "v" + BuildConfig.VERSION_NAME
+            binding.menuAppName.text = UiText.strRes("app_name", activity, R.string.app_name)
+            // Same admin slot as the home header, so the drawer cannot show a different sticker.
+            Stickers.set(binding.menuHeaderSticker,
+                UiText.headerAsset(activity, Theming.headerSticker(Prefs.theme)))
+            binding.menuHeaderSticker.loop(true)
+            binding.menuHeaderSticker.playAnimation()
 
-    fun show(activity: Activity, actions: Actions) {
-        val entries = fromBot(activity, actions) ?: builtIn(activity, actions)
-        val styled = runCatching { rich(activity, entries) }
-            .onFailure { CrashReporter.note(activity, "menu layout", it) }
-            .getOrNull()
-
-        if (styled != null) {
-            runCatching { styled.show() }.onFailure {
-                CrashReporter.note(activity, "menu show", it)
-                plain(activity, entries)
+            val entries = fromBot(activity, actions) ?: builtIn(activity, actions)
+            binding.menuRows.removeAllViews()
+            val inflater = LayoutInflater.from(activity)
+            entries.forEach { entry ->
+                val row = ItemMenuBinding.inflate(inflater, binding.menuRows, false)
+                Stickers.set(row.menuIcon, entry.asset)
+                row.menuIcon.loop(true)
+                row.menuIcon.playAnimation()
+                row.menuLabel.text = entry.label
+                row.menuValue.text = entry.value.orEmpty()
+                row.menuValue.visibility = if (entry.value.isNullOrBlank()) View.GONE else View.VISIBLE
+                row.root.setOnClickListener {
+                    close()
+                    entry.action()
+                }
+                binding.menuRows.addView(row.root)
             }
-            return
-        }
-        // The animated list could not be built: a boring dialog still keeps every action reachable.
-        plain(activity, entries)
+        }.onFailure { CrashReporter.note(activity, "menu bind", it) }
     }
 
     /** The admin's own text from /api/v1/ui wins, the built-in string is the fallback. */
@@ -145,47 +154,4 @@ object AppMenu {
 
     private fun toast(activity: Activity, text: String) =
         Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
-
-    private fun rich(activity: Activity, entries: List<Entry>): AlertDialog {
-        val binding = DialogMenuBinding.inflate(activity.layoutInflater)
-        binding.menuVersion.text = "v" + BuildConfig.VERSION_NAME
-        binding.menuAppName.text = UiText.strRes("app_name", activity, R.string.app_name)
-        // Same admin slot as the home header, so the drawer cannot show a different sticker.
-        Stickers.set(binding.menuHeaderSticker,
-            UiText.headerAsset(activity, Theming.headerSticker(Prefs.theme)))
-        binding.menuHeaderSticker.loop(true)
-        binding.menuHeaderSticker.playAnimation()
-
-        val dialog = AlertDialog.Builder(activity).setView(binding.root).create()
-        drawerify(dialog, activity)
-        val inflater = LayoutInflater.from(activity)
-        entries.forEach { entry ->
-            val row = ItemMenuBinding.inflate(inflater, binding.menuRows, false)
-            Stickers.set(row.menuIcon, entry.asset)
-            row.menuIcon.loop(true)
-            row.menuIcon.playAnimation()
-            row.menuLabel.text = entry.label
-            row.menuValue.text = entry.value.orEmpty()
-            row.menuValue.visibility = if (entry.value.isNullOrBlank()) View.GONE else View.VISIBLE
-            row.root.setOnClickListener {
-                dialog.dismiss()
-                entry.action()
-            }
-            binding.menuRows.addView(row.root)
-        }
-        return dialog
-    }
-
-    private fun plain(activity: Activity, entries: List<Entry>) {
-        runCatching {
-            val labels = entries.map { e ->
-                if (e.value.isNullOrBlank()) e.label else "${e.label} · ${e.value}"
-            }.toTypedArray()
-            val dialog = AlertDialog.Builder(activity)
-                .setItems(labels) { d, i -> d.dismiss(); entries[i].action() }
-                .create()
-            drawerify(dialog, activity)
-            dialog.show()
-        }.onFailure { CrashReporter.note(activity, "menu plain", it) }
-    }
 }

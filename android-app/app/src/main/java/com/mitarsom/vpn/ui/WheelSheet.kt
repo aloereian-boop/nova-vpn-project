@@ -65,6 +65,19 @@ object WheelSheet {
 
         fun start() {
             sheet.setContentView(b.root)
+            // Fit the disc to the phone: 320dp on a big screen, narrower on a small one, plus the
+            // strip of space WheelView reserves above the disc for the pointer.
+            runCatching {
+                val dm = activity.resources.displayMetrics
+                val side = minOf((320 * dm.density).toInt(), dm.widthPixels - (56 * dm.density).toInt())
+                b.wheel.layoutParams = b.wheel.layoutParams.apply {
+                    width = side
+                    height = side + (24 * dm.density).toInt()
+                }
+                b.wheelFrame.layoutParams = b.wheelFrame.layoutParams.apply {
+                    height = side + (32 * dm.density).toInt()
+                }
+            }
             // Let our own rounded, stroked layout be the sheet background - no white default panel.
             runCatching {
                 sheet.window?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
@@ -157,8 +170,8 @@ object WheelSheet {
             val text = Th138.color(ctx, R.attr.appText, 0xFFF4F8FF.toInt())
             val ring = Th138.color(ctx, R.attr.appRingStroke, 0x664DD6FF)
             b.wheel.setPalette(
-                fillA = Th138.blend(mid, accent, 0.16f),
-                fillB = Th138.blend(top, accent, 0.04f),
+                fillA = Th138.blend(mid, accent, 0.24f),
+                fillB = Th138.blend(top, accent, 0.06f),
                 divider = stroke,
                 rim = stroke,
                 labelText = text,

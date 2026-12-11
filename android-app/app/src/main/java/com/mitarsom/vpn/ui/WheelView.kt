@@ -52,8 +52,14 @@ class WheelView @JvmOverloads constructor(
     private val pointerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
+    private val pointerOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = dp(1f)
+    }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setShadowLayer(2f, 0f, 0f, 0x55000000)
     }
     private val emojiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -192,10 +198,13 @@ class WheelView @JvmOverloads constructor(
         val n = min(slices.size, MAX_SEGMENTS)
         val w = width.toFloat()
         val h = height.toFloat()
-        val cx = w / 2f
-        val cy = h / 2f
-        val r = (min(w, h) / 2f) - dp(3f)
+        // Room above the disc for the pointer: with only 3dp of padding its base used to be drawn
+        // outside the view and got clipped, which read as a broken needle.
+        val padTop = dp(18f)
+        val r = (min(w - dp(12f), h - padTop - dp(6f))) / 2f
         if (r <= 0f) return
+        val cx = w / 2f
+        val cy = padTop + r
         rect.set(cx - r, cy - r, cx + r, cy + r)
 
         if (n == 0) {
@@ -229,19 +238,19 @@ class WheelView @JvmOverloads constructor(
         rimPaint.color = rimColor
         canvas.drawCircle(cx, cy, r, rimPaint)
         hubRingPaint.color = hubRingColor
-        canvas.drawCircle(cx, cy, r * 0.34f, hubRingPaint)
+        canvas.drawCircle(cx, cy, r * 0.30f, hubRingPaint)
 
         // labels
-        val baseLabelSp = 12.5f * resources.displayMetrics.scaledDensity
-        val baseEmojiSp = 15f * resources.displayMetrics.scaledDensity
+        val baseLabelSp = 13.5f * resources.displayMetrics.scaledDensity
+        val baseEmojiSp = 16f * resources.displayMetrics.scaledDensity
         for (i in 0 until n) {
             val slice = slices[i]
             val midDeg = start0 + i * seg + seg / 2f
             val rad = Math.toRadians(midDeg.toDouble())
 
             // emoji upright near the rim
-            val ex = cx + (r * 0.76 * cos(rad)).toFloat()
-            val ey = cy + (r * 0.76 * sin(rad)).toFloat()
+            val ex = cx + (r * 0.80 * cos(rad)).toFloat()
+            val ey = cy + (r * 0.80 * sin(rad)).toFloat()
             emojiPaint.color = labelTextColor
             emojiPaint.textSize = baseEmojiSp
             if (slice.emoji.isNotEmpty()) {
@@ -249,8 +258,8 @@ class WheelView @JvmOverloads constructor(
             }
 
             // label along the radius, flipped on the far half so it never reads upside-down
-            val anchorX = cx + (r * 0.55f * cos(rad)).toFloat()
-            val anchorY = cy + (r * 0.55f * sin(rad)).toFloat()
+            val anchorX = cx + (r * 0.52f * cos(rad)).toFloat()
+            val anchorY = cy + (r * 0.52f * sin(rad)).toFloat()
             val global = ((midDeg % 360f) + 360f) % 360f
             textMatrix.reset()
             textMatrix.postTranslate(anchorX, anchorY)
@@ -260,11 +269,11 @@ class WheelView @JvmOverloads constructor(
             }
             labelPaint.color = labelTextColor
             labelPaint.textSize = baseLabelSp
-            // auto-shrink to the usable radial band (between hub ring and emoji)
-            val avail = r * 0.34f
+            // auto-shrink to the usable radial band: from just outside the hub to just below the emoji
+            val avail = r * 0.44f
             val measured = labelPaint.measureText(slice.label)
             if (measured > avail && measured > 0f) {
-                labelPaint.textSize = (baseLabelSp * avail / measured).coerceAtLeast(7f)
+                labelPaint.textSize = (baseLabelSp * avail / measured).coerceAtLeast(8f * resources.displayMetrics.scaledDensity)
             }
             canvas.save()
             canvas.concat(textMatrix)
@@ -273,14 +282,17 @@ class WheelView @JvmOverloads constructor(
         }
 
         // solid pointer at the top, drawn after everything so it is never covered
-        val p = dp(9f)
+        val p = dp(10f)
         val path = Path()
-        path.moveTo(cx, cy - r + p * 1.25f)
-        path.lineTo(cx - p, cy - r - p * 0.6f)
-        path.lineTo(cx + p, cy - r - p * 0.6f)
+        path.moveTo(cx, cy - r + p * 0.4f)
+        path.lineTo(cx - p, cy - r - p)
+        path.lineTo(cx + p, cy - r - p)
         path.close()
         pointerPaint.color = pointerColor
         canvas.drawPath(path, pointerPaint)
+        pointerOutlinePaint.color = dividerColor
+        canvas.drawPath(path, pointerOutlinePaint)
+        canvas.drawCircle(cx, cy - r - p, dp(3.5f), pointerPaint)
     }
 
     private fun dp(v: Float): Float = v * resources.displayMetrics.density

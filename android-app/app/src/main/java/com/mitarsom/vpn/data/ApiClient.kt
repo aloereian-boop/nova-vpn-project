@@ -105,6 +105,7 @@ object ApiClient {
         settings?.get("ad_enabled")?.toString()?.trim()?.let { Prefs.adEnabled = it != "0" }
         settings?.get("notif_ad_enabled")?.toString()?.trim()?.let { Prefs.notifAdEnabled = it != "0" }
         settings?.get("top_banner_enabled")?.toString()?.trim()?.let { Prefs.topBannerEnabled = it != "0" }
+        settings?.get("connect_ad_enabled")?.toString()?.trim()?.let { Prefs.connectAdEnabled = it != "0" }
         root
     }
 
