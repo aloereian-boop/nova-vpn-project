@@ -1937,8 +1937,11 @@ async def stk_sticker(msg: Message, state: FSMContext, bot: Bot):
         return await msg.answer("❌ خانه نامعتبر؛ از منوی استیکرها دوباره انتخاب کنید.")
     st = msg.sticker
     is_custom = getattr(st, "type", "") == "custom_emoji"
-    is_tgs = (not st.is_video) and (st.file_name or "").lower().endswith(".tgs")
-    if st.is_video or not (is_custom or is_tgs or st.is_animated):
+    # Telegram never tells us the file name of a sticker; the format field (or is_animated) is what
+    # marks a TGS/Lottie payload. A video/webm sticker cannot become Lottie, so it is refused here.
+    fmt = (getattr(st, "format", "") or "").lower()
+    is_tgs = fmt == "animated" or (st.is_animated and not st.is_video)
+    if st.is_video or fmt == "video" or not (is_custom or is_tgs):
         return await msg.answer("❌ فقط استیکر انیمیشنی TGS یا ایموجی پرمیوم قابل تبدیل به Lottie است.\n"
                                 "استیکر ویدیویی/ Foto نه. دوباره بفرستید یا متنی بفرستید تا انصراف دهم.")
     tgs_path = os.path.join(sticker_dir(), slot + ".tgs")
@@ -1954,15 +1957,25 @@ async def stk_sticker(msg: Message, state: FSMContext, bot: Bot):
             lottie = json.loads(zf.read(names[0]).decode("utf-8", "replace"))
             if not isinstance(lottie, dict):
                 raise ValueError("not a lottie object")
+            if not any(k in lottie for k in ("v", "layers", "w", "h")):
+                raise ValueError("json is not a lottie animation")
     except Exception:
         return await msg.answer("⛔️ این فایل ZIP/JSON (Lottie) نبود؛ چیزی ذخیره نشد.\n"
                                 "یک استیکر TGS یا ایموجی پرمیوم واقعی بفرستید.")
     blob = json.dumps(lottie, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    final = os.path.join(sticker_dir(), slot + ".json")
     try:
-        with open(os.path.join(sticker_dir(), slot + ".json"), "wb") as f:
+        # write-then-rename: a crash mid-write must never leave half a Lottie for the app to fetch
+        tmp = final + ".part"
+        with open(tmp, "wb") as f:
             f.write(blob)
+        os.replace(tmp, final)
     except OSError as e:
         return await msg.answer(f"⛔️ ذخیره فایل ناموفق: {e}")
+    try:
+        os.remove(tgs_path)
+    except OSError:
+        pass
     upsert_ui_sticker(slot, (st.emoji or slot)[:32], st.file_id, f"stickers/{slot}.json")
     await state.clear()
     await msg.answer(f"✅ استیکر «{slot}» تبدیل شد — {len(blob)} بایت Lottie.\n"
