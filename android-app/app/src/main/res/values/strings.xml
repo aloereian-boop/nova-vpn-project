@@ -84,7 +84,7 @@
     <string name="tag_private">private</string>
     <string name="endpoint_ready">🔒 Your own server is ready; it only works inside the app</string>
     <string name="reward_granted">🎁 %1$s added to your volume</string>
-    <string name="reward_capped">Today's ad rewards are used up, come back tomorrow</string>
+    <string name="reward_capped">Today\'s ad rewards are used up, come back tomorrow</string>
     <string name="reward_short">The ad was not watched to the end, no volume added</string>
     <string name="reward_off">Ads are switched off right now</string>
     <string name="reward_failed">The reward could not be recorded</string>
