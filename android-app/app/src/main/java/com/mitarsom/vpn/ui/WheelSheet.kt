@@ -231,7 +231,7 @@ object WheelSheet {
          */
         private fun noteFor(p: Prize, ctx: Context): String {
             val amount = FaNum.num(p.amount)
-            val left = p.remaining_bytes.takeIf { it > 0L }?.let { human(it) }
+            val left = p.remainingBytes.takeIf { it > 0L }?.let { human(it) }
             val base = when (p.kind) {
                 "gb" -> ctx.getString(R.string.n138_kind_gb, amount)
                 "days" -> ctx.getString(R.string.n138_kind_days, amount)
@@ -250,7 +250,8 @@ object WheelSheet {
             var v = bytes.toDouble()
             var i = 0
             while (v >= 1024 && i < units.size - 1) { v /= 1024; i++ }
-            return FaNum.num(String.format(Locale.US, if (i == 0) "%.0f %s" else "%.1f %s", v, units[i]))
+            val text = String.format(Locale.US, if (i == 0) "%.0f %s" else "%.1f %s", v, units[i])
+            return FaNum.digits(text.replace(".", "٫"))
         }
 
         // ------------------------------------------------------------ misc --

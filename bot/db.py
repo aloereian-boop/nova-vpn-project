@@ -1035,6 +1035,21 @@ def list_spins(limit=15):
             "SELECT * FROM wheel_spins ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()]
 
 
+def clear_spins(device_id=None):
+    """Deletes the spin log, which is also the cooldown clock. Returns how many rows went away.
+
+    The cooldown is derived from the last spin row, so this is the only honest way for the admin to
+    re-test the wheel (or hand one user a fair retry) without editing timestamps by hand.
+    """
+    with db() as con:
+        if device_id:
+            cur = con.execute("DELETE FROM wheel_spins WHERE device_id=?", (device_id,))
+        else:
+            cur = con.execute("DELETE FROM wheel_spins")
+        con.commit()
+        return cur.rowcount
+
+
 # --- App texts & stickers ---
 def get_ui_strings():
     with db() as con:

@@ -32,7 +32,7 @@ from db import (
     UI_STRING_KEYS, WHEEL_DEFAULTS, STICKER_SLOTS, SLOT_RE,
     get_ui_strings, set_ui_string, delete_ui_string, clear_ui_strings, get_ui_stickers,
     upsert_ui_sticker, delete_ui_sticker,
-    wheel_all, wheel_segments, upsert_wheel_prize, list_spins,
+    wheel_all, wheel_segments, upsert_wheel_prize, list_spins, clear_spins,
     add_panel, list_panels, get_panel, update_panel, delete_panel,
     list_endpoints, get_endpoint,
     wipe_users_keep_latest, sticker_dir,)
@@ -1708,8 +1708,33 @@ def wheel_edit_view():
             txt = f"⚪ {slot + 1}. {em} {lb} (پیش‌فرض · {WHEEL_KIND_FA[kd]} · شانس {wt})"
         lines.append(txt)
         kb.append([InlineKeyboardButton(text=txt[:64], callback_data=f"whl:slot:{slot}")])
+    kb.append([InlineKeyboardButton(text="🧾 چرخش‌های اخیر", callback_data="whl:last")])
+    kb.append([InlineKeyboardButton(text="🔓 باز کردن چرخش بعدی", callback_data="whl:reset")])
     kb.append([InlineKeyboardButton(text="⬅️ بازگشت", callback_data="cfg:wheel")])
     return ("\n".join(lines)[:3900], InlineKeyboardMarkup(inline_keyboard=kb))
+
+@router.callback_query(F.data == "whl:reset")
+async def cb_whl_reset(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    n = len(list_spins(1000))
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⚠️ بله، همه %d چرخش پاک شود" % n, callback_data="whl:reset:yes")],
+        [InlineKeyboardButton(text="انصراف", callback_data="whl:edit")],
+    ])
+    await cb.message.edit_text(
+        "🔓 ساعت انتظار گردونه از روی آخرین چرخش هر دستگاه حساب می‌شود.\n"
+        "با پاک کردن %d چرخش، همه (از جمله گوشی خودتان) دوباره حق چرخش پیدا می‌کنند.\n"
+        "تاریخچه جوایز هم پاک می‌شود؛ حجم‌های داده‌شده دست‌نخورده می‌مانند." % n, reply_markup=kb)
+    await cb.answer()
+
+@router.callback_query(F.data == "whl:reset:yes")
+async def cb_whl_reset_yes(cb: CallbackQuery):
+    if not admin_only(cb.from_user.id): return await cb.answer("No access", show_alert=True)
+    n = clear_spins()
+    text, kb = wheel_edit_view()
+    await cb.message.edit_text("✅ %d چرخش پاک شد؛ گردونه برای همه باز است.\n\n" % n + text,
+                               reply_markup=kb, parse_mode="HTML")
+    await cb.answer()
 
 @router.callback_query(F.data == "whl:edit")
 async def cb_whl_edit(cb: CallbackQuery):
