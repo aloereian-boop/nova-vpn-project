@@ -37,8 +37,7 @@
     <string name="n138_menu_settings">تنظیمات</string>
     <string name="n138_menu_servers">سرورها</string>
     <string name="n138_menu_themes">پوسته‌ها</string>
-    <string name="n138_menu_about">درباره</string>
-    <string name="n138_menu_exit">خروج</string>
+    <string name="n138_menu_about">درباره ما</string>
     <string name="n138_add_volume">افزودن حجم</string>
 
     <string name="n138_wheel_fetching">در حال دریافت…</string>
