@@ -85,19 +85,21 @@ class WheelView @JvmOverloads constructor(
     private var easing: Interpolator = DecelerateInterpolator(1.8f)
     private var endCb: (() -> Unit)? = null
 
-    private val frameCb = Runnable {
-        if (!animating) return@Runnable
-        val elapsed = (System.nanoTime() - animStart) / 1_000_000f
-        val t = if (elapsed >= animDuration) 1f else (elapsed / animDuration).coerceIn(0f, 1f)
-        if (t >= 1f) {
-            animating = false
-            rotationDeg = toDeg
-            val cb = endCb
-            endCb = null
-            cb?.invoke()
-        } else {
-            rotationDeg = fromDeg + (toDeg - fromDeg) * easing.getInterpolation(t)
-            postOnAnimation(this.frameCb)
+    private val frameCb: Runnable = object : Runnable {
+        override fun run() {
+            if (!animating) return
+            val elapsed = (System.nanoTime() - animStart) / 1_000_000f
+            val t: Float = if (elapsed >= animDuration) 1f else (elapsed / animDuration.toFloat()).coerceIn(0f, 1f)
+            if (t >= 1f) {
+                animating = false
+                rotationDeg = toDeg
+                val cb = endCb
+                endCb = null
+                cb?.invoke()
+            } else {
+                rotationDeg = fromDeg + (toDeg - fromDeg) * easing.getInterpolation(t)
+                postOnAnimation(this)
+            }
         }
     }
 
@@ -258,7 +260,10 @@ class WheelView @JvmOverloads constructor(
             if (measured > avail && measured > 0f) {
                 labelPaint.textSize = (baseLabelSp * avail / measured).coerceAtLeast(7f)
             }
-            canvas.drawText(slice.label, 0f, labelPaint.textSize * 0.35f, textMatrix, labelPaint)
+            canvas.save()
+            canvas.concat(textMatrix)
+            canvas.drawText(slice.label, 0f, labelPaint.textSize * 0.35f, labelPaint)
+            canvas.restore()
         }
 
         // solid pointer at the top, drawn after everything so it is never covered

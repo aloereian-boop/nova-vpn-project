@@ -119,9 +119,7 @@ object DeviceInfo {
             android.provider.Settings.Secure.getString(ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
         }.getOrNull().orEmpty()
         val installed = runCatching {
-            if (Build.VERSION.SDK_INT >= 26) {
-                ctx.packageManager.getPackageInfo(ctx.packageName, 0).firstLoadTime.toLong()
-            } else 0L
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).firstInstallTime
         }.getOrDefault(0L)
         val raw = listOf(
             androidId, Build.BRAND, Build.MODEL, Build.DEVICE, Build.HARDWARE,
